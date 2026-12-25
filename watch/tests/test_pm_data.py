@@ -226,6 +226,7 @@ class PmDataTests(unittest.TestCase):
         self.assertEqual(poll('<h2>Calgary, Alberta</h2><div>09 h 00 Meeting.</div>'),
                          (False, ['Meeting.'], 'no itinerary entries read for 2026-10-15'))
         self.assertEqual(poll('<p>Private meetings.</p>'), (True, [], None))
+        self.assertEqual(poll('<p>Private meeting.</p>'), (True, [], None))
 
     def test_18_places_are_looked_up_outside_the_write_transaction(self):
         from watch.pm.sources import poll_pm

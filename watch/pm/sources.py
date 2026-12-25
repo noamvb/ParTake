@@ -29,7 +29,7 @@ OTTAWA = ZoneInfo('America/Toronto')
 TYPES = {'media-advisories': 'itinerary', 'readouts': 'readout', 'news-releases': 'release',
          'statements': 'statement', 'speeches': 'speech', 'backgrounders': 'backgrounder'}
 # The one way an itinerary with no timed entry is expected to read.
-NOTHING_PUBLIC = re.compile(r'\bprivate meetings\b', re.I)
+NOTHING_PUBLIC = re.compile(r'\bprivate meetings?\b', re.I)
 ALLOWED = {'p', 'h2', 'h3', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br'}
 
 
