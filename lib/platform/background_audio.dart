@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 
 import '../player/player_controller.dart';
@@ -16,6 +17,44 @@ class PartakeAudioHandler extends BaseAudioHandler with SeekHandler {
   DateTime? _lastPositionPublish;
   bool? _lastPlaying;
   PlayerPhase? _lastPhase;
+  Future<bool> Function(bool active)? _setActive;
+
+  /// Paused by an interruption that will end, so playback resumes after it.
+  bool _resumeAfterInterruption = false;
+
+  /// Takes audio focus while playing, and pauses when a call or another app
+  /// takes the audio or the headphones are disconnected.
+  void useAudioSession({
+    required Future<bool> Function(bool active) setActive,
+    required Stream<AudioInterruptionEvent> interruptions,
+    required Stream<void> becomingNoisy,
+  }) {
+    _setActive = setActive;
+    interruptions.listen((event) => unawaited(_interrupted(event)));
+    becomingNoisy.listen((_) => unawaited(pause()));
+  }
+
+  Future<void> _interrupted(AudioInterruptionEvent event) async {
+    // `unknown` is a lasting loss: another player has taken over.
+    final lasting = event.type == AudioInterruptionType.unknown;
+    if (event.begin) {
+      if (_controller?.playing ?? false) {
+        _resumeAfterInterruption = !lasting;
+        await _pause();
+      } else if (lasting) {
+        _resumeAfterInterruption = false;
+      }
+    } else if (_resumeAfterInterruption) {
+      _resumeAfterInterruption = false;
+      await play();
+    }
+  }
+
+  Future<void> _takeFocus() async {
+    final setActive = _setActive;
+    // Focus is refused during a phone call.
+    if (setActive != null && !await setActive(true)) await _pause();
+  }
 
   void attach(PlayerController controller, {required String title}) {
     final previous = _controller;
@@ -46,6 +85,8 @@ class PartakeAudioHandler extends BaseAudioHandler with SeekHandler {
     _controller = null;
     _lastPlaying = null;
     _lastPhase = null;
+    _resumeAfterInterruption = false;
+    unawaited(_setActive?.call(false));
     playbackState.add(
       PlaybackState(
         processingState: AudioProcessingState.idle,
@@ -88,6 +129,10 @@ class PartakeAudioHandler extends BaseAudioHandler with SeekHandler {
         _lastPositionPublish == null ||
         now.difference(_lastPositionPublish!) >= const Duration(seconds: 1);
     if (!force && !changed && !positionDue) return;
+    if (controller.playing && _lastPlaying != true) {
+      _resumeAfterInterruption = false;
+      unawaited(_takeFocus());
+    }
     _lastPlaying = controller.playing;
     _lastPhase = controller.phase;
     _lastPositionPublish = now;
@@ -126,6 +171,11 @@ class PartakeAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> pause() async {
+    _resumeAfterInterruption = false;
+    await _pause();
+  }
+
+  Future<void> _pause() async {
     final controller = _controller;
     if (controller != null && controller.playing) {
       await controller.togglePlay();
@@ -145,6 +195,7 @@ class PartakeAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
+    _resumeAfterInterruption = false;
     final controller = _controller;
     if (controller != null && controller.playing) {
       await controller.togglePlay();
@@ -161,7 +212,7 @@ class PartakeAudioHandler extends BaseAudioHandler with SeekHandler {
 
 Future<PartakeAudioHandler?> initBackgroundAudio() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
-  return AudioService.init(
+  final handler = await AudioService.init<PartakeAudioHandler>(
     builder: PartakeAudioHandler.new,
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'io.github.noamvb.partake.playback',
@@ -170,4 +221,16 @@ Future<PartakeAudioHandler?> initBackgroundAudio() async {
       androidStopForegroundOnPause: true,
     ),
   );
+  try {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.speech());
+    handler.useAudioSession(
+      setActive: session.setActive,
+      interruptions: session.interruptionEventStream,
+      becomingNoisy: session.becomingNoisyEventStream,
+    );
+  } catch (error) {
+    debugPrint('ParTake: audio focus unavailable: $error');
+  }
+  return handler;
 }
