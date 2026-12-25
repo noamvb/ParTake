@@ -119,19 +119,60 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(self.rows(), before)
         self.assertEqual(self.urls, [MASTER, MEDIA])
 
-    def test_restarted_sequence_numbers_are_recorded(self):
+    def remember(self, last_sequence):
         with connect(self.data) as db, db:
-            db.execute("INSERT INTO meta VALUES ('recorder:45735',?)",
-                       (json.dumps({"last_sequence": 5000, "anchor": None, "lines": 0}),))
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('recorder:45735',?)",
+                       (json.dumps({"last_sequence": last_sequence, "anchor": None, "lines": 0}),))
+
+    def hold(self, end):
+        with connect(self.data) as db, db:
+            db.execute("INSERT INTO captions VALUES ('45735','en','live',0,?,?,'held')", (end, end))
+
+    def test_ended_playlist_numbered_afresh_is_not_recorded_again(self):
         self.assertEqual(self.run_record(), 0)
+        before = self.rows()
+        self.remember(5000)
+        self.assertEqual(self.run_record(), 0)
+        self.assertEqual(self.rows(), before)
+
+    def test_ended_playlist_numbered_higher_is_not_recorded_again(self):
+        self.assertEqual(self.run_record(), 0)
+        before = self.rows()
+        self.remember(-1)
+        self.assertEqual(self.run_record(), 0)
+        self.assertEqual(self.rows(), before)
+
+    def timed_playlist(self):
+        return playlist().replace(b"#EXTINF", b"#EXT-X-PROGRAM-DATE-TIME:2026-10-09T14:05:00+00:00\n#EXTINF", 1)
+
+    def test_ended_timed_playlist_records_only_what_is_later(self):
+        self.media = self.timed_playlist()
+        self.hold("2026-10-09T13:00:00.000Z")
+        self.remember(5000)
+        self.assertEqual(self.run_record(), 0)
+        self.assertGreater(len(self.rows()), 1)
+
+    def test_ended_timed_playlist_skips_what_is_held(self):
+        self.media = self.timed_playlist()
+        self.hold("2026-10-09T15:00:00.000Z")
+        self.remember(-1)
+        self.assertEqual(self.run_record(), 0)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertNotIn(SEGMENTS[0], self.urls)
+
+    def test_restarted_sequence_numbers_are_recorded(self):
+        self.media = playlist(end=False)
+        self.remember(5000)
+        self.assertEqual(self.run_record(max_loops=1), 0)
         self.assertTrue(self.rows())
         self.assertEqual(self.meta()["last_sequence"], 28)
 
     def test_slightly_older_playlist_is_not_recorded_again(self):
+        self.media = playlist(end=False)
         with connect(self.data) as db, db:
             db.execute("INSERT INTO meta VALUES ('recorder:45735',?)",
                        (json.dumps({"last_sequence": 29, "anchor": None, "lines": 0}),))
-        self.assertEqual(self.run_record(), 0)
+        self.assertEqual(self.run_record(max_loops=1), 0)
         self.assertEqual(self.rows(), [])
 
     def test_archive_preserved(self):
