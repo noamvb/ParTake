@@ -44,11 +44,20 @@ class _HomeScreenState extends State<HomeScreen> {
   final _loadKey = GlobalKey<LoadViewState<_HomeData>>();
   Timer? _timer;
   Future<String?>? _breakNotice;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
     _breakNotice = _loadBreakNotice();
+    _lifecycle = AppLifecycleListener(onResume: _resumed);
+  }
+
+  void _resumed() {
+    setState(() {
+      _breakNotice = _loadBreakNotice();
+    });
+    _loadKey.currentState?.refresh();
   }
 
   @override
@@ -89,19 +98,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _timer?.cancel();
     super.dispose();
   }
 
   Future<_HomeData> _load({bool refresh = false}) async {
-    final live = await widget.source.liveNow(refresh: refresh);
-    final today = await widget.source.day(
-      parliamentDate(widget.now()),
-      refresh: refresh,
-    );
-    final data = _HomeData(liveNow: live, today: today);
-    _scheduleRefresh(data);
-    return data;
+    try {
+      final live = await widget.source.liveNow(refresh: refresh);
+      final today = await widget.source.day(
+        parliamentDate(widget.now()),
+        refresh: refresh,
+      );
+      final data = _HomeData(liveNow: live, today: today);
+      _scheduleRefresh(_needsRefresh(data));
+      return data;
+    } catch (_) {
+      _scheduleRefresh(true);
+      rethrow;
+    }
   }
 
   static bool _active(ListingEvent e) =>
@@ -112,12 +127,12 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _needsRefresh(_HomeData data) =>
       data.liveNow.any(_active) || data.today.any(_active);
 
-  void _scheduleRefresh(_HomeData data) {
+  void _scheduleRefresh(bool needed) {
     _timer?.cancel();
     _timer = null;
-    if (!_needsRefresh(data)) return;
+    if (!needed || !mounted) return;
     _timer = Timer(const Duration(seconds: 60), () {
-      _loadKey.currentState?.reload(refresh: true);
+      _loadKey.currentState?.refresh();
     });
   }
 

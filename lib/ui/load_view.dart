@@ -24,6 +24,7 @@ class LoadViewState<T> extends State<LoadView<T>> {
   bool _loading = true;
   T? _data;
   Object? _error;
+  int _generation = 0;
 
   @override
   void initState() {
@@ -43,28 +44,32 @@ class LoadViewState<T> extends State<LoadView<T>> {
     _run(widget.loader(refresh: refresh));
   }
 
+  /// Reruns the loader without the spinner: what is shown stays until the new
+  /// result (or error) arrives. Used for pull-to-refresh and by parents.
+  Future<void> refresh() => _run(widget.loader(refresh: true));
+
   /// Runs [future] and applies its outcome, catching any error in the same
   /// synchronous step the future is created in so nothing is ever left
   /// unattended between one microtask and the next.
   Future<void> _run(Future<T> future) async {
+    // A slower, older load must not overwrite a newer one.
+    final generation = ++_generation;
     try {
       final data = await future;
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
         _data = data;
         _error = null;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
         _error = error;
       });
     }
   }
-
-  Future<void> _pullToRefresh() => _run(widget.loader(refresh: true));
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +81,7 @@ class LoadViewState<T> extends State<LoadView<T>> {
       return _ErrorView(error: error, onRetry: () => reload(refresh: true));
     }
     return RefreshIndicator(
-      onRefresh: _pullToRefresh,
+      onRefresh: refresh,
       child: widget.builder(context, _data as T),
     );
   }

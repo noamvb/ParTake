@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parlvu/parlvu.dart';
@@ -72,7 +74,72 @@ class _ThrowingDaySource implements EventSource {
       inner.speakers(event, detail);
 }
 
+/// [EventSource] whose [liveNow] can be made to hang or fail.
+class _GatedSource extends FakeEventSource {
+  _GatedSource({super.days});
+  Completer<List<ListingEvent>>? gate;
+  bool fail = false;
+
+  @override
+  Future<List<ListingEvent>> liveNow({bool refresh = false}) async {
+    if (fail) throw StateError('offline');
+    final waiting = gate;
+    return waiting == null
+        ? super.liveNow(refresh: refresh)
+        : waiting.future;
+  }
+}
+
 void main() {
+  Widget home(EventSource source) => _wrap(
+    HomeScreen(
+      source: source,
+      library: FakeLibrary(),
+      onOpen: (_) {},
+      now: _clock,
+    ),
+  );
+
+  testWidgets('the periodic refresh keeps the list on screen', (tester) async {
+    final live = _event(id: 1, title: 'HoC Sitting', status: EventStatus.live);
+    final source = _GatedSource(
+      days: {
+        _today: [live],
+      },
+    );
+    await tester.pumpWidget(home(source));
+    await tester.pumpAndSettle();
+    source.gate = Completer<List<ListingEvent>>();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    source.gate!.complete([live]);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a failed load is tried again after a minute', (tester) async {
+    final source = _GatedSource()..fail = true;
+    await tester.pumpWidget(home(source));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    source.fail = false;
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+  });
+
+  testWidgets('coming back to the foreground reloads', (tester) async {
+    final source = FakeEventSource();
+    await tester.pumpWidget(home(source));
+    await tester.pumpAndSettle();
+    final before = source.calls.where((c) => c == 'liveNow').length;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(source.calls.where((c) => c == 'liveNow').length, before + 1);
+  });
+
   testWidgets('Live now appears before Today when a live event exists today', (
     tester,
   ) async {
