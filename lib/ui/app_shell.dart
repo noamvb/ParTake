@@ -301,6 +301,7 @@ class _AppShellState extends State<AppShell> {
               library: widget.library,
               watch: widget.watch,
               polls: widget.features.deck ? _pollsClient() : null,
+              now: _now,
             ),
           },
       ],
