@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:partake/watch/server_address.dart';
 import 'package:partake/watch/watch_alerts.dart';
 import 'package:partake/watch/watch_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,6 +88,27 @@ void main() {
     expect(shown, isEmpty);
     expect(server.alertsRequests, isEmpty);
     expect(prefs.getString('watch.alertsSince'), '2026-10-19T15:10:00Z');
+  });
+
+  test('a phone that still holds the Deck address asks the default server', () async {
+    final now = DateTime.utc(2026, 10, 19, 15, 10);
+    SharedPreferences.setMockInitialValues({
+      'watch.address': 'http://100.98.120.41:8797',
+      'watch.alertsSince': '2026-10-19T15:00:00Z',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final server = FakeWatchServer();
+    server.alertsAnswer = (_) async => http.Response('[]', 200);
+    await syncDeckAlerts(
+      prefs: prefs,
+      clientFor: (uri) => server.client(uri, ''),
+      show: (alert, details) async {},
+      now: () => now,
+    );
+    expect(
+      server.alertsRequests.single.origin,
+      Uri.parse(defaultServerAddress).origin,
+    );
   });
 
   test(

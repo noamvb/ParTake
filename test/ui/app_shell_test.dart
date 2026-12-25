@@ -541,7 +541,7 @@ void main() {
     await tester.tap(find.text('Polls'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Set the Deck address in the Watch tab first.'),
+      find.text('Set the server address in the Watch tab first.'),
       findsOneWidget,
     );
   });
@@ -571,7 +571,7 @@ void main() {
         now: _clock,
       ),
     );
-    final setup = find.text('Set the Deck address in the Watch tab first.');
+    final setup = find.text('Set the server address in the Watch tab first.');
     await tester.pumpWidget(shell(const AppFeatures()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Polls'));

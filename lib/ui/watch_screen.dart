@@ -18,7 +18,7 @@ const _listKey = ValueKey('watch-feed-list');
 const _liveStripKey = ValueKey('watch-live-strip');
 const _feedKinds = ['topic', 'bill', 'mp', 'votes'];
 const _setupText =
-    'Parliament watch runs on the Deck. Set up the Deck connection in '
+    'Parliament watch needs a server. Set up the server connection in '
     'Following.';
 const _noDigestsText =
     'No digests yet. The first one arrives the evening after a sitting.';
@@ -43,9 +43,9 @@ Future<bool> _launchExternal(Uri uri) =>
 
 String _message(Object error) => switch (error) {
   WatchUnauthorized() => 'Wrong token',
-  WatchHttpException(status: 0) => 'Deck unreachable',
+  WatchHttpException(status: 0) => 'Server unreachable',
   WatchHttpException(:final message) => message,
-  FormatException() => 'Deck response invalid',
+  FormatException() => 'Server response invalid',
   _ => 'Could not load the feed',
 };
 

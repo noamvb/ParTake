@@ -68,8 +68,8 @@ class _FollowEditorState extends State<FollowEditor> {
       if (mounted) {
         setState(
           () => _error = error.status == 0
-              ? 'Deck unreachable'
-              : 'Deck error ${error.status}',
+              ? 'Server unreachable'
+              : 'Server error ${error.status}',
         );
       }
     } on WatchUnauthorized {
@@ -258,14 +258,14 @@ class _DeckConnectionState extends State<_DeckConnection> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.watch,
     builder: (context, _) => AlertDialog(
-      title: const Text('Deck connection'),
+      title: const Text('Server connection'),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _address,
-            decoration: const InputDecoration(labelText: 'Deck address'),
+            decoration: const InputDecoration(labelText: 'Server address'),
             keyboardType: TextInputType.url,
           ),
           TextField(

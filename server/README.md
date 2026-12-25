@@ -22,6 +22,10 @@ the two allowlisted ParlVU request shapes.
 
 ## Deck deployment
 
+Until 6 December 2026 the Steam Deck served the app. The owner's Windows PC
+does it now, and Android asks that PC by default. The steps below still work on
+a Linux computer.
+
 Copy the web build to `~/partake/web/`, the server to `~/partake/server/`,
 and the watch package to `~/partake/watch/`. Install
 `partake-watch-api.service` as described in [watch/README.md](../watch/README.md).

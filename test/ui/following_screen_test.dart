@@ -291,6 +291,7 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({
       'watch.cache': seam,
+      'watch.followsServer': 'http://deck.test',
       'watch.imported': true,
     });
     final prefs = await SharedPreferences.getInstance();
@@ -308,7 +309,7 @@ void main() {
     await tester.pumpWidget(
       _wrap(FollowingScreen(library: library, watch: watch)),
     );
-    expect(find.text('On the Deck'), findsOneWidget);
+    expect(find.text('On the server'), findsOneWidget);
     expect(find.text('Housing affordability'), findsOneWidget);
     expect(find.text('Billy Morin'), findsOneWidget);
     expect(find.text('MP · Conservative · Edmonton Northwest'), findsOneWidget);
@@ -344,7 +345,7 @@ void main() {
     );
     addTearDown(watch.dispose);
     await watch.sync();
-    expect(watch.lastError, 'Deck unreachable');
+    expect(watch.lastError, 'Server unreachable');
     for (final size in [const Size(320, 640), const Size(900, 700)]) {
       tester.view.physicalSize = size;
       await tester.pumpWidget(

@@ -193,7 +193,7 @@ class _AppShellState extends State<AppShell> {
         child: Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'Set the Deck address in the Watch tab first.',
+            'Set the server address in the Watch tab first.',
             textAlign: TextAlign.center,
           ),
         ),
@@ -221,7 +221,7 @@ class _AppShellState extends State<AppShell> {
         child: Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'Set the Deck address in the Watch tab first.',
+            'Set the server address in the Watch tab first.',
             textAlign: TextAlign.center,
           ),
         ),

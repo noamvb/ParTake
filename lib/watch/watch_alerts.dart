@@ -3,6 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../alerts/quiet_hours.dart';
+import 'server_address.dart';
 import 'watch_client.dart';
 
 @immutable
@@ -59,10 +60,6 @@ class WatchAlert {
   );
 }
 
-/// The Deck on Tailscale; the background isolate cannot see the app's
-/// WatchFollows, so it falls back to the same default the app uses.
-const deckDefaultAddress = 'http://100.98.120.41:8797';
-
 const _staleAfter = Duration(minutes: 30);
 // A recorded result carries the vote time, but the Deck only finds it on a
 // later poll.
@@ -82,7 +79,8 @@ Future<int> syncDeckAlerts({
   show,
   required DateTime Function() now,
 }) async {
-  final address = prefs.getString('watch.address') ?? deckDefaultAddress;
+  // The background isolate cannot see the app's WatchFollows.
+  final address = savedServerAddress(prefs) ?? defaultServerAddress;
   final uri = Uri.tryParse(address);
   if (address.isEmpty || uri == null || !uri.hasAuthority) return 0;
   final clock = now().toUtc();

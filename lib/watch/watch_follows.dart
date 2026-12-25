@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/library.dart';
+import 'server_address.dart';
 import 'watch_client.dart';
 import 'watch_digests.dart';
 import 'watch_feed.dart';
@@ -45,14 +46,34 @@ class WatchFollows extends ChangeNotifier {
   String? _lastError;
   DateTime? _lastSyncedAt;
 
-  String get address => _prefs.getString('watch.address') ?? _defaultAddress;
+  String get address => savedServerAddress(_prefs) ?? _defaultAddress;
   String get token => _prefs.getString('watch.token') ?? '';
   List<WatchFollow> get follows => _cache?.follows ?? const [];
   bool get syncing => _syncing;
   String? get lastError => _lastError;
   DateTime? get lastSyncedAt => _lastSyncedAt;
-  Set<String> get _base =>
-      (_prefs.getStringList('watch.legacySynced') ?? []).toSet();
+
+  /// The stored sync state describes the list of one server. Read against the
+  /// list of another one, all that is missing there would look removed.
+  bool get _sameServer => _prefs.getString('watch.followsServer') == address;
+  Set<String> get _base => _sameServer
+      ? (_prefs.getStringList('watch.legacySynced') ?? []).toSet()
+      : <String>{};
+
+  /// Topics, bills, members and votes exist on this device only as a copy of
+  /// the last server's list, so a new server gets those that it lacks.
+  List<WatchFollow> _missingOn(WatchFollowList server) {
+    final cache = _cache;
+    if (cache == null || _sameServer) return const [];
+    final known = server.follows.map(_content).toSet();
+    return [
+      for (final follow in cache.follows)
+        if (legacyKeyOf(follow) == null && known.add(_content(follow)))
+          follow.asNew(),
+    ];
+  }
+
+  String _content(WatchFollow follow) => jsonEncode(follow.asNew().toJson());
 
   WatchClient get _api {
     final uri = Uri.tryParse(address);
@@ -141,12 +162,12 @@ class WatchFollows extends ChangeNotifier {
       _lastError = 'Wrong token';
     } on WatchHttpException catch (error) {
       _lastError = error.status == 0
-          ? 'Deck unreachable'
-          : 'Deck error ${error.status}';
+          ? 'Server unreachable'
+          : 'Server error ${error.status}';
     } on WatchConflict {
-      _lastError = 'Deck changed; try again';
+      _lastError = 'The list on the server changed; try again';
     } on FormatException {
-      _lastError = 'Deck response invalid';
+      _lastError = 'Server response invalid';
     }
     _changed();
   }
@@ -166,11 +187,12 @@ class WatchFollows extends ChangeNotifier {
       final base = _base;
       final local = _library.follows;
       final remote = _legacy(server.follows);
+      final missing = _missingOn(server);
       final result =
           {...base, ...local.difference(base), ...remote.difference(base)}
             ..removeAll(base.difference(local))
             ..removeAll(base.difference(remote));
-      if (!setEquals(result, remote)) {
+      if (!setEquals(result, remote) || missing.isNotEmpty) {
         final added = result.difference(remote).toList()..sort();
         final next = [
           for (final follow in server.follows)
@@ -178,6 +200,7 @@ class WatchFollows extends ChangeNotifier {
                 result.contains(legacyKeyOf(follow)))
               follow,
           ...added.map(legacyFollow),
+          ...missing,
         ];
         try {
           server = await _api.putFollows(server.version, next);
@@ -211,6 +234,8 @@ class WatchFollows extends ChangeNotifier {
         'watch.legacySynced',
         (base ?? legacy).toList()..sort(),
       );
+      // Last, so that an interrupted save is merged again as a new server's.
+      await _prefs.setString('watch.followsServer', address);
       _cache = list;
       _lastError = null;
       _lastSyncedAt = DateTime.now();
@@ -224,11 +249,20 @@ class WatchFollows extends ChangeNotifier {
       _edit((list) => [...list, follow], legacyKeyOf(follow), true);
 
   Future<void> remove(String id) {
-    String? key;
+    WatchFollow? gone;
     for (final follow in follows) {
-      if (follow.id == id) key = legacyKeyOf(follow);
+      if (follow.id == id) gone = follow;
     }
-    return _edit((list) => list.where((f) => f.id != id).toList(), key, false);
+    final key = gone == null ? null : legacyKeyOf(gone);
+    final content = gone == null ? null : _content(gone);
+    return _edit((list) {
+      // A server that was just handed this list has given it other ids.
+      final known = list.any((f) => f.id == id);
+      return [
+        for (final f in list)
+          if (known ? f.id != id : _content(f) != content) f,
+      ];
+    }, key, false);
   }
 
   Future<void> _edit(
@@ -241,6 +275,8 @@ class WatchFollows extends ChangeNotifier {
     _edits = _edits.then((_) async {
       if (running != null) await running;
       await _guard(() async {
+        // The edit replaces the copy, so hand it to a new server before that.
+        if (_cache != null && !_sameServer) await _syncOnce();
         var current = _cache ?? WatchFollowList(version: 0, follows: []);
         WatchFollowList result;
         try {

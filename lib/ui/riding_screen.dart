@@ -9,9 +9,9 @@ import 'polls_method_screen.dart';
 import 'polls_screen.dart' show pollsStaleNotice;
 
 String pollsError(Object error) => switch (error) {
-  WatchHttpException(status: 0) => 'Deck unreachable',
+  WatchHttpException(status: 0) => 'Server unreachable',
   WatchHttpException(:final message) => message,
-  _ => 'Deck response invalid',
+  _ => 'Server response invalid',
 };
 
 class PartyDot extends StatelessWidget {
