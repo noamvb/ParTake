@@ -23,7 +23,9 @@ class LoadView<T> extends StatefulWidget {
 class LoadViewState<T> extends State<LoadView<T>> {
   bool _loading = true;
   T? _data;
+  bool _hasData = false;
   Object? _error;
+  final _contentKey = GlobalKey();
   int _generation = 0;
 
   @override
@@ -60,6 +62,7 @@ class LoadViewState<T> extends State<LoadView<T>> {
       setState(() {
         _loading = false;
         _data = data;
+        _hasData = true;
         _error = null;
       });
     } catch (error) {
@@ -77,14 +80,43 @@ class LoadViewState<T> extends State<LoadView<T>> {
       return const Center(child: CircularProgressIndicator());
     }
     final error = _error;
-    if (error != null) {
+    if (error != null && !_hasData) {
       return _ErrorView(error: error, onRetry: () => reload(refresh: true));
     }
-    return RefreshIndicator(
-      onRefresh: refresh,
-      child: widget.builder(context, _data as T),
+    // The key keeps the scroll position when the failure banner comes and goes.
+    final content = KeyedSubtree(
+      key: _contentKey,
+      child: RefreshIndicator(
+        onRefresh: refresh,
+        child: widget.builder(context, _data as T),
+      ),
+    );
+    if (error == null) return content;
+    // A failed refresh leaves what was loaded on screen. Browse gives this
+    // view an unbounded height on narrow screens, hence min and Flexible.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MaterialBanner(
+          content: Text('Not updated. ${_errorMessage(error)}'),
+          actions: [
+            TextButton(onPressed: refresh, child: const Text('Retry')),
+          ],
+        ),
+        Flexible(child: content),
+      ],
     );
   }
+}
+
+String _errorMessage(Object error) {
+  if (error is ParlVuFormatException) {
+    return 'ParlVU changed its page format. ParTake needs an update.';
+  }
+  if (error is ParlVuHttpException) {
+    return 'ParlVU returned HTTP ${error.statusCode}.';
+  }
+  return 'Could not reach ParlVU. Check your connection.';
 }
 
 class _ErrorView extends StatelessWidget {
@@ -97,16 +129,8 @@ class _ErrorView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final err = error;
-    String message;
-    String? detail;
-    if (err is ParlVuFormatException) {
-      message = 'ParlVU changed its page format. ParTake needs an update.';
-      detail = err.message;
-    } else if (err is ParlVuHttpException) {
-      message = 'ParlVU returned HTTP ${err.statusCode}.';
-    } else {
-      message = 'Could not reach ParlVU. Check your connection.';
-    }
+    final message = _errorMessage(err);
+    final detail = err is ParlVuFormatException ? err.message : null;
 
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(

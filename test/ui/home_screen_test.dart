@@ -118,6 +118,27 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a failed refresh keeps the loaded list', (tester) async {
+    final live = _event(id: 1, title: 'HoC Sitting', status: EventStatus.live);
+    final source = _GatedSource(
+      days: {
+        _today: [live],
+      },
+    );
+    await tester.pumpWidget(home(source));
+    await tester.pumpAndSettle();
+    source.fail = true;
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.textContaining('Not updated.'), findsOneWidget);
+    source.fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not updated.'), findsNothing);
+    expect(find.text('Today'), findsOneWidget);
+  });
+
   testWidgets('a failed load is tried again after a minute', (tester) async {
     final source = _GatedSource()..fail = true;
     await tester.pumpWidget(home(source));
