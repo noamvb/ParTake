@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:parlvu/parlvu.dart';
 import 'package:partake/platform/background_audio.dart';
@@ -142,6 +144,55 @@ void main() {
     await sub.cancel();
     handler.detach(controller);
     await controller.close();
+  });
+
+  test('pauses for calls, other players and lost headphones', () async {
+    final (controller, engine) = await opened();
+    final interruptions = StreamController<AudioInterruptionEvent>();
+    final noisy = StreamController<void>();
+    final focus = <bool>[];
+    var granted = true;
+    final handler = PartakeAudioHandler()
+      ..useAudioSession(
+        setActive: (active) async {
+          focus.add(active);
+          return granted;
+        },
+        interruptions: interruptions.stream,
+        becomingNoisy: noisy.stream,
+      )
+      ..attach(controller, title: 'Fallback');
+    Future<void> interrupt(bool begin, AudioInterruptionType type) async {
+      interruptions.add(AudioInterruptionEvent(begin, type));
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    expect(focus, [true]);
+    await interrupt(true, AudioInterruptionType.pause);
+    expect(engine.playing, isFalse);
+    await interrupt(false, AudioInterruptionType.pause);
+    expect(engine.playing, isTrue);
+
+    await interrupt(true, AudioInterruptionType.unknown);
+    await interrupt(false, AudioInterruptionType.pause);
+    expect(engine.playing, isFalse);
+
+    await handler.play();
+    await Future<void>.delayed(Duration.zero);
+    noisy.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(engine.playing, isFalse);
+
+    granted = false;
+    await handler.play();
+    await Future<void>.delayed(Duration.zero);
+    expect(engine.playing, isFalse);
+
+    handler.detach(controller);
+    expect(focus.last, isFalse);
+    await controller.close();
+    await interruptions.close();
+    await noisy.close();
   });
 
   test('detach idles and stops mirroring controller updates', () async {

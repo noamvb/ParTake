@@ -130,6 +130,9 @@ class PlayerSession extends ChangeNotifier {
       );
       final url =
           controller.isLive &&
+              // Live captions are read from the SD video segments, which
+              // audio only is there to avoid downloading.
+              !controller.audioOnly &&
               controller.captionsOn &&
               controller.language != AudioLanguage.floor &&
               stream != null &&

@@ -89,6 +89,53 @@ void main() {
     ]);
   });
 
+  test('a sync just after Ottawa midnight still lists the evening before', () {
+    // 00:05 and 01:05 in Ottawa on the 24th.
+    expect(
+      firstSyncDay(DateTime.utc(2026, 9, 24, 4, 5)),
+      DateTime.utc(2026, 9, 23),
+    );
+    expect(
+      firstSyncDay(DateTime.utc(2026, 9, 24, 5, 5)),
+      DateTime.utc(2026, 9, 24),
+    );
+  });
+
+  test('a failed check is retried only within the hour', () {
+    final retry = afterFailedCheck(
+      scheduledStart: now.subtract(const Duration(minutes: 59)),
+      now: now,
+    );
+    expect((retry as CheckAgain).at, now.add(const Duration(minutes: 2)));
+    expect(
+      afterFailedCheck(
+        scheduledStart: now.subtract(const Duration(minutes: 60)),
+        now: now,
+      ),
+      isA<StopChecking>(),
+    );
+  });
+
+  test('lateAlarms keeps a scheduled meeting that has not begun', () {
+    final late = now.subtract(const Duration(minutes: 10));
+    final events = [
+      event(1, 'FEWO late', EventStatus.notStarted, late),
+      event(2, 'FEWO live', EventStatus.live, late),
+      event(3, 'FEWO cancelled', EventStatus.cancelled, late),
+      event(4, 'FEWO unscheduled', EventStatus.notStarted, late),
+      event(
+        5,
+        'FEWO abandoned',
+        EventStatus.notStarted,
+        now.subtract(const Duration(minutes: 61)),
+      ),
+      event(6, 'ETHI unfollowed', EventStatus.notStarted, late),
+      event(7, 'FEWO notified', EventStatus.notStarted, late),
+    ];
+    expect(planAlarms(events, {'FEWO'}, now), isEmpty);
+    expect(lateAlarms(events, {'FEWO'}, {1, 2, 3, 5, 6, 7}, {7}, now), {1});
+  });
+
   test('liveToNotify selects followed live and paused not notified', () {
     final live = event(1, 'FEWO live', EventStatus.live, now);
     final paused = event(2, 'ETHI paused', EventStatus.paused, now);

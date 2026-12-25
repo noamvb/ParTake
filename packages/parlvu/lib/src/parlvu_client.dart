@@ -16,10 +16,16 @@ class ParlVuHttpException implements Exception {
 }
 
 class ParlVuClient {
-  ParlVuClient({http.Client? httpClient, Uri? baseUri})
-    : _client = httpClient ?? http.Client(),
-      _ownsClient = httpClient == null,
-      _baseUri = baseUri ?? Uri.parse('https://parlvu.parl.gc.ca');
+  ParlVuClient({
+    http.Client? httpClient,
+    Uri? baseUri,
+    this.timeout = const Duration(seconds: 30),
+  }) : _client = httpClient ?? http.Client(),
+       _ownsClient = httpClient == null,
+       _baseUri = baseUri ?? Uri.parse('https://parlvu.parl.gc.ca');
+
+  /// How long one request may take before it fails.
+  final Duration timeout;
 
   final http.Client _client;
   final bool _ownsClient;
@@ -30,7 +36,7 @@ class ParlVuClient {
   };
 
   Future<http.Response> _get(Uri uri) async {
-    final response = await _client.get(uri, headers: _headers);
+    final response = await _client.get(uri, headers: _headers).timeout(timeout);
     if (response.statusCode != 200) {
       throw ParlVuHttpException(uri, response.statusCode);
     }

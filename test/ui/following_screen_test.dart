@@ -100,6 +100,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('a riding opened from here says when the polls are old', (
+    tester,
+  ) async {
+    final watch = await deck();
+    final polls = PollsClient(
+      address: Uri.parse('http://deck.test'),
+      client: MockClient((r) async {
+        final name = r.url.path.split('/').last;
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode(
+              pollsSeam(
+                name == 'ridings' || name == 'list' ? name : 'riding',
+              ),
+            ),
+          ),
+          200,
+        );
+      }),
+    );
+    addTearDown(polls.close);
+    await tester.pumpWidget(
+      _wrap(
+        FollowingScreen(
+          library: FakeLibrary(),
+          watch: watch,
+          polls: polls,
+          now: () => DateTime.utc(2026, 12, 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(label));
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Polls last updated Mon 12 Oct 2026. They are no longer being updated.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Now'), findsNothing);
+    expect(find.text('Last'), findsWidgets);
+  });
   testWidgets('loading, failed, and unmatched ridings leave MP row usable', (
     tester,
   ) async {

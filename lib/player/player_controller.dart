@@ -79,6 +79,17 @@ class PlayerController extends ChangeNotifier {
   SpeakerMark? currentSpeaker;
   DateTime? _lastSave;
 
+  /// Whether playback has reached the position it was opened at. Until then
+  /// the engine reports zero (or an earlier moment), which must not replace
+  /// the stored resume position.
+  bool _started = false;
+  Duration? _startAt;
+
+  /// Seeking lands on a keyframe, which can be a segment early.
+  static const _startSlack = Duration(seconds: 15);
+  int? _eventId;
+  bool _closed = false;
+
   Set<AudioLanguage> get availableLanguages =>
       detail?.streams.map((s) => s.language).toSet() ?? {};
   bool get isLive => stream?.isLive ?? false;
@@ -117,6 +128,9 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> open(OpenRequest request) async {
     _requestDate = request.eventDate;
+    _eventId = request.eventId;
+    _started = false;
+    _startAt = null;
     phase = PlayerPhase.loading;
     error = null;
     notifyListeners();
@@ -130,12 +144,15 @@ class PlayerController extends ChangeNotifier {
       if (stream == null) throw StateError('No playable stream is available.');
       language = stream!.language;
       final seekTo = request.seekTo;
-      Duration? start = stream!.isLive ? null : request.resumeAt;
+      // A finished recording plays from the start again.
+      final finished = library.record(request.eventId)?.finished ?? false;
+      Duration? start = stream!.isLive || finished ? null : request.resumeAt;
       if (seekTo != null && !stream!.isLive) {
         final moment = loaded.offsetOf(seekTo, stream!);
         const lead = Duration(seconds: 5);
         start = moment > lead ? moment - lead : Duration.zero;
       }
+      _startAt = start;
       await engine.open(stream!.url, start: start);
       await engine.setRate(holdingFast ? holdRate : rate);
       position = engine.position;
@@ -144,18 +161,34 @@ class PlayerController extends ChangeNotifier {
       _lastSave = now();
       phase = PlayerPhase.ready;
       event = request.event;
-      if (event == null) {
-        final day = await source.day(request.eventDate);
-        event = day.where((row) => row.id == request.eventId).firstOrNull;
-      }
       _recompute();
       notifyListeners();
-      if (event != null) unawaited(_loadSpeakers(event!, loaded));
+      if (event != null) {
+        unawaited(_loadSpeakers(event!, loaded));
+      } else {
+        unawaited(_findEvent(request, loaded));
+      }
     } catch (e) {
       phase = PlayerPhase.error;
       error = e;
       notifyListeners();
     }
+  }
+
+  /// Looks up the listing row once the video is already open, so a slow or
+  /// failed day listing never holds up playback.
+  Future<void> _findEvent(OpenRequest request, EventDetail loaded) async {
+    final ListingEvent? row;
+    try {
+      final day = await source.day(request.eventDate);
+      row = day.where((row) => row.id == request.eventId).firstOrNull;
+    } catch (_) {
+      return;
+    }
+    if (_closed || row == null) return;
+    event = row;
+    notifyListeners();
+    await _loadSpeakers(row, loaded);
   }
 
   Future<void> _loadSpeakers(ListingEvent row, EventDetail loaded) async {
@@ -170,6 +203,7 @@ class PlayerController extends ChangeNotifier {
       speakers = [];
       floorSwitches = [];
     }
+    if (_closed) return;
     speakersLoading = false;
     _recompute();
     notifyListeners();
@@ -211,11 +245,13 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _reopen(StreamVariant next) async {
-    final at = position;
+    final at = _started ? position : _startAt ?? position;
     final wasPlaying = engine.playing;
     final start = next.isLive && !behindLive ? null : at;
     stream = next;
     language = next.language;
+    _started = false;
+    _startAt = start;
     await engine.open(next.url, start: start);
     await engine.setRate(holdingFast ? holdRate : rate);
     // Keep the play state across the reopen: on the web, media_kit swaps its
@@ -259,6 +295,7 @@ class PlayerController extends ChangeNotifier {
         : duration > Duration.zero && value > duration
         ? duration
         : value;
+    if (!_started) _startAt = clamped;
     await engine.seek(clamped);
     position = clamped;
     _recompute();
@@ -334,6 +371,10 @@ class PlayerController extends ChangeNotifier {
     position = value;
     duration = engine.duration;
     playing = engine.playing;
+    if (value > Duration.zero &&
+        value + _startSlack >= (_startAt ?? Duration.zero)) {
+      _started = true;
+    }
     _recompute();
     if (holdingFast && isLive && !behindLive) {
       unawaited(endHoldFast());
@@ -371,19 +412,25 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _save() async {
-    final row = event;
+    final id = _eventId;
     final playingStream = stream;
-    if (row == null ||
+    if (id == null ||
+        !_started ||
+        position <= Duration.zero ||
         playingStream == null ||
         playingStream.isLive ||
         detail == null) {
       return;
     }
+    // Without a listing row (slow or failed lookup) a resumed event keeps
+    // the title it was stored under.
+    final title = event?.title ?? library.record(id)?.title;
+    if (title == null) return;
     await library.saveProgress(
       WatchRecord(
-        eventId: row.id,
-        title: row.title,
-        eventDate: _requestDate ?? row.scheduledStart,
+        eventId: id,
+        title: title,
+        eventDate: _requestDate!,
         position: position,
         duration: playingStream.duration ?? duration,
         updatedAt: now(),
@@ -394,6 +441,7 @@ class PlayerController extends ChangeNotifier {
 
   DateTime? _requestDate;
   Future<void> close() async {
+    _closed = true;
     await _save();
     for (final s in _subscriptions) {
       await s.cancel();

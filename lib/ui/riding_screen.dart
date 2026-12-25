@@ -6,6 +6,7 @@ import '../polls/polls_client.dart';
 import '../polls/polls_models.dart';
 import '../watch/watch_client.dart';
 import 'polls_method_screen.dart';
+import 'polls_screen.dart' show pollsStaleNotice;
 
 String pollsError(Object error) => switch (error) {
   WatchHttpException(status: 0) => 'Deck unreachable',
@@ -91,8 +92,11 @@ String _searchKey(String text) {
 }
 
 class RidingsScreen extends StatefulWidget {
-  const RidingsScreen({super.key, required this.polls});
+  const RidingsScreen({super.key, required this.polls, this.staleNotice});
   final PollsClient polls;
+
+  /// Set when the polls have stopped being updated.
+  final String? staleNotice;
   @override
   State<RidingsScreen> createState() => _RidingsScreenState();
 }
@@ -138,6 +142,11 @@ class _RidingsScreenState extends State<RidingsScreen> {
     ),
     body: Column(
       children: [
+        if (widget.staleNotice case final notice?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Text(notice),
+          ),
         Padding(
           padding: const EdgeInsets.all(12),
           child: TextField(
@@ -193,8 +202,11 @@ class _RidingsScreenState extends State<RidingsScreen> {
                           ),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  RidingScreen(polls: widget.polls, id: r.id),
+                              builder: (_) => RidingScreen(
+                                polls: widget.polls,
+                                id: r.id,
+                                staleNotice: widget.staleNotice,
+                              ),
                             ),
                           ),
                         ),
@@ -208,9 +220,21 @@ class _RidingsScreenState extends State<RidingsScreen> {
 }
 
 class RidingScreen extends StatefulWidget {
-  const RidingScreen({super.key, required this.polls, required this.id});
+  const RidingScreen({
+    super.key,
+    required this.polls,
+    required this.id,
+    this.staleNotice,
+    this.checkAge = false,
+    this.now,
+  });
   final PollsClient polls;
   final String id;
+  final String? staleNotice;
+
+  /// Set by callers that have not looked up how old the polls are.
+  final bool checkAge;
+  final DateTime Function()? now;
   @override
   State<RidingScreen> createState() => _RidingScreenState();
 }
@@ -235,6 +259,20 @@ class _RidingScreenState extends State<RidingScreen> {
 
   RidingDetail? _riding;
   Object? _error;
+  String? _foundNotice;
+  String? get _staleNotice => widget.staleNotice ?? _foundNotice;
+
+  Future<String?> _checkAge() async {
+    if (!widget.checkAge) return null;
+    try {
+      final page = await widget.polls.list(limit: 1);
+      final now = (widget.now ?? DateTime.now)();
+      return pollsStaleNotice(page.source.fetchedAt, now);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -246,9 +284,16 @@ class _RidingScreenState extends State<RidingScreen> {
       _error = null;
       _riding = null;
     });
+    final age = _checkAge();
     try {
       final data = await widget.polls.riding(widget.id);
-      if (mounted) setState(() => _riding = data);
+      final notice = await age;
+      if (mounted) {
+        setState(() {
+          _riding = data;
+          _foundNotice = notice;
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error);
     }
@@ -279,6 +324,8 @@ class _RidingScreenState extends State<RidingScreen> {
   @override
   Widget build(BuildContext context) {
     final r = _riding;
+    // Old projections are not labelled as today's.
+    final latest = _staleNotice == null ? 'Now' : 'Last';
     final history = r?.history.toList()
       ?..sort((a, b) => a.date.compareTo(b.date));
     return Scaffold(
@@ -301,6 +348,7 @@ class _RidingScreenState extends State<RidingScreen> {
                 padding: const EdgeInsets.all(16),
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
+                  if (_staleNotice case final notice?) Text(notice),
                   Text(
                     r.mp == null ? 'Vacant' : '${r.mp!.name} (${r.mp!.party})',
                   ),
@@ -325,13 +373,13 @@ class _RidingScreenState extends State<RidingScreen> {
                       ],
                     ),
                     _bar('2025', r.results2025[p.code] ?? 0, p),
-                    _bar('Now', r.projection[p.code] ?? 0, p),
+                    _bar(latest, r.projection[p.code] ?? 0, p),
                   ],
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Now = 2025 result moved by the regional change in the polls.',
+                          '$latest = 2025 result moved by the regional change in the polls.',
                         ),
                       ),
                       IconButton(

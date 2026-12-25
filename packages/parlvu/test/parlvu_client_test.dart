@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -139,6 +140,19 @@ void main() {
         includeUpcoming: true,
       ),
       throwsA(isA<ParlVuHttpException>()),
+    );
+  });
+  test('a request that never answers times out', () async {
+    final client = ParlVuClient(
+      httpClient: MockClient((_) => Completer<http.Response>().future),
+      timeout: const Duration(milliseconds: 10),
+    );
+    await expectLater(
+      client.eventsBetween(
+        DateTime.utc(2026, 9, 24),
+        DateTime.utc(2026, 9, 24),
+      ),
+      throwsA(isA<TimeoutException>()),
     );
   });
   test('omitting includeUpcoming sends one request', () async {

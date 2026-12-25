@@ -17,11 +17,13 @@ class FollowingScreen extends StatefulWidget {
     required this.library,
     this.watch,
     this.polls,
+    this.now,
   });
 
   final Library library;
   final WatchFollows? watch;
   final PollsClient? polls;
+  final DateTime Function()? now;
 
   @override
   State<FollowingScreen> createState() => _FollowingScreenState();
@@ -263,8 +265,12 @@ class _FollowingScreenState extends State<FollowingScreen> {
           ? null
           : () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) =>
-                    RidingScreen(polls: widget.polls!, id: riding.id),
+                builder: (_) => RidingScreen(
+                  polls: widget.polls!,
+                  id: riding.id,
+                  checkAge: true,
+                  now: widget.now,
+                ),
               ),
             ),
     );

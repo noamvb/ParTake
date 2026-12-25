@@ -43,6 +43,44 @@ List<AlarmPlan> planAlarms(
   ];
 }
 
+/// How long after its scheduled start a meeting is still waited for.
+const lateLimit = Duration(minutes: 60);
+
+/// The first Ottawa day a sync must list: the previous one while a meeting
+/// scheduled late that evening can still start.
+DateTime firstSyncDay(DateTime now) => parliamentDate(now.subtract(lateLimit));
+
+/// After a check that could not be made (no network, a timeout).
+CheckOutcome afterFailedCheck({
+  required DateTime scheduledStart,
+  required DateTime now,
+}) => now.isBefore(scheduledStart.add(lateLimit))
+    ? CheckAgain(now.add(const Duration(minutes: 2)))
+    : StopChecking('gave up after 60 minutes');
+
+/// Already scheduled meetings that are running late: past their start time but
+/// not begun. Their alarm is still re-checking them, so a sync must keep it.
+Set<int> lateAlarms(
+  List<ListingEvent> events,
+  Set<String> follows,
+  Set<int> scheduled,
+  Set<int> notified,
+  DateTime now,
+) => {
+  for (final event in events)
+    if (scheduled.contains(event.id) &&
+        follows.contains(followKeyOf(event)) &&
+        !event.scheduledStart.isAfter(now) &&
+        decideCheck(
+              row: event,
+              scheduledStart: event.scheduledStart,
+              now: now,
+              alreadyNotified: notified.contains(event.id),
+            )
+            is CheckAgain)
+      event.id,
+};
+
 List<ListingEvent> liveToNotify(
   List<ListingEvent> events,
   Set<String> follows,
@@ -89,7 +127,7 @@ CheckOutcome decideCheck({
       row.status == EventStatus.ended) {
     return StopChecking(row.status.name);
   }
-  if (!now.isBefore(scheduledStart.add(const Duration(minutes: 60)))) {
+  if (!now.isBefore(scheduledStart.add(lateLimit))) {
     return StopChecking('gave up after 60 minutes');
   }
   return CheckAgain(now.add(const Duration(minutes: 2)));

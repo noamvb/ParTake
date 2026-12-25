@@ -72,6 +72,9 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+/// The day after the fixtures were fetched.
+DateTime _clock() => DateTime.utc(2026, 10, 13);
+
 void main() {
   for (final (number, label, size, ratio) in [
     (3, 'cover', const Size(1080, 2400), 3.0),
@@ -83,7 +86,7 @@ void main() {
       _size(tester, size, ratio);
       final client = _client();
       addTearDown(client.close);
-      await _show(tester, PollsScreen(polls: client));
+      await _show(tester, PollsScreen(polls: client, now: _clock));
       expect(find.text('Projection, Mon 12 Oct'), findsOneWidget);
       expect(find.text('LPC'), findsOneWidget);
       expect(find.text('201'), findsOneWidget);
@@ -105,7 +108,7 @@ void main() {
     ) async {
       final client = _client();
       addTearDown(client.close);
-      await _show(tester, PollsScreen(polls: client));
+      await _show(tester, PollsScreen(polls: client, now: _clock));
       await _scrollTo(tester, find.byTooltip(tooltip));
       await tester.tap(find.byTooltip(tooltip));
       await tester.pumpAndSettle();
@@ -119,12 +122,31 @@ void main() {
     });
   }
 
+  for (final (day, stale) in [(13, false), (20, true)]) {
+    testWidgets('polls fetched on the 12th, seen on the ${day}th', (
+      tester,
+    ) async {
+      final client = _client();
+      addTearDown(client.close);
+      await _show(
+        tester,
+        PollsScreen(polls: client, now: () => DateTime.utc(2026, 10, day)),
+      );
+      expect(
+        find.text(
+          'Polls last updated Mon 12 Oct 2026. They are no longer being updated.',
+        ),
+        stale ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
   testWidgets('How this works opens the methodology at the top', (
     tester,
   ) async {
     final client = _client();
     addTearDown(client.close);
-    await _show(tester, PollsScreen(polls: client));
+    await _show(tester, PollsScreen(polls: client, now: _clock));
     expect(
       find.text('A snapshot if an election were held today, not a forecast.'),
       findsOneWidget,
@@ -210,13 +232,17 @@ void main() {
     _size(tester, const Size(1080, 2400), 3);
     final client = _client();
     addTearDown(client.close);
-    await _show(tester, PollsScreen(polls: client));
+    await _show(tester, PollsScreen(polls: client, now: _clock));
     expect(find.byKey(const ValueKey('majority-line')), findsOneWidget);
     expect(find.text('Majority: LPC 91%'), findsOneWidget);
     expect(find.text('Minority: LPC 8%, CPC 1%'), findsOneWidget);
     final p2 = _client(summary: p2SummarySeam());
     addTearDown(p2.close);
-    await _show(tester, PollsScreen(key: const ValueKey('p2'), polls: p2));
+    await _show(tester, PollsScreen(
+        key: const ValueKey('p2'),
+        polls: p2,
+        now: _clock,
+      ));
     expect(find.byKey(const ValueKey('majority-line')), findsNothing);
     expect(find.textContaining('Majority:'), findsNothing);
     expect(find.textContaining('Minority:'), findsNothing);
@@ -226,7 +252,7 @@ void main() {
   testWidgets('6. Summary 404 keeps latest polls visible', (tester) async {
     final client = _client(summaryStatus: 404);
     addTearDown(client.close);
-    await _show(tester, PollsScreen(polls: client));
+    await _show(tester, PollsScreen(polls: client, now: _clock));
     expect(find.text('No projection yet.'), findsOneWidget);
     await _scrollTo(tester, find.text('Nanos Research, 2026-10-02'));
     expect(find.text('Nanos Research, 2026-10-02'), findsOneWidget);
@@ -236,7 +262,7 @@ void main() {
   testWidgets('7. Failed leaders call does not hide seats', (tester) async {
     final client = _client(leadersStatus: 500);
     addTearDown(client.close);
-    await _show(tester, PollsScreen(polls: client));
+    await _show(tester, PollsScreen(polls: client, now: _clock));
     expect(find.text('201'), findsOneWidget);
     await _scrollTo(tester, find.text('Unavailable'));
     expect(find.text('Unavailable'), findsOneWidget);
@@ -248,7 +274,7 @@ void main() {
     final requests = <Uri>[];
     final client = _client(requests: requests);
     addTearDown(client.close);
-    await _show(tester, PollsScreen(polls: client));
+    await _show(tester, PollsScreen(polls: client, now: _clock));
     await _scrollTo(tester, find.text('More'));
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
@@ -337,7 +363,7 @@ void main() {
     addTearDown(client.close);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: PollsScreen(polls: client)),
+        home: Scaffold(body: PollsScreen(polls: client, now: _clock)),
       ),
     );
     await tester.pump();
@@ -355,6 +381,7 @@ void main() {
       tester,
       PollsScreen(
         polls: client,
+        now: _clock,
         openLink: (uri) async {
           opened = uri;
           return true;

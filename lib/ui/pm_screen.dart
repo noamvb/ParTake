@@ -101,12 +101,34 @@ class _Today extends StatefulWidget {
 
 class _TodayState extends State<_Today> {
   late Future<PmToday> _future;
+  late DateTime _loadedAt;
   Timer? _timer;
   @override
   void initState() {
     super.initState();
+    _loadedAt = widget.now();
     _future = widget.pm.today();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      setState(() {});
+      // A window left open must not call its own old copy out of date.
+      if (widget.now().difference(_loadedAt) >= const Duration(minutes: 30)) {
+        unawaited(_quietReload());
+      }
+    });
+  }
+
+  Future<void> _quietReload() async {
+    _loadedAt = widget.now();
+    try {
+      final data = await widget.pm.today();
+      if (mounted) {
+        setState(() {
+          _future = Future.value(data);
+        });
+      }
+    } catch (_) {
+      /* Keep what is shown; its age is checked on every build. */
+    }
   }
 
   @override
@@ -116,7 +138,9 @@ class _TodayState extends State<_Today> {
   }
 
   Future<void> _reload() async {
-    setState(() => _future = widget.pm.today());
+    setState(() {
+      _future = widget.pm.today();
+    });
     try {
       await _future;
     } catch (_) {
@@ -145,30 +169,44 @@ class _TodayState extends State<_Today> {
         final data = snapshot.data;
         final now = widget.now().toUtc();
         final date = ottawaDate(now);
+        final stale = data != null && pmIsStale(data, now);
         final state = data == null ? null : nowAndNext(data, now);
         final next = state?.next;
         return ListView(
           padding: const EdgeInsets.all(16),
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            if (snapshot.connectionState == ConnectionState.waiting)
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                data == null)
               const Center(child: CircularProgressIndicator())
             else if (snapshot.hasError)
               pmFailure(snapshot.error!, _reload)
             else if (data != null) ...[
-              _card('Now', [
-                if (state?.now.place case final place?) Text(place.name),
-                Text(state?.now.event?.text ?? 'No public event right now'),
-              ]),
-              _card('Next', [
-                if (next == null)
-                  const Text('No upcoming public event')
-                else ...[
-                  pmEvent(next),
-                  Text(_countdown(next.startsAt!.difference(now))),
-                ],
-              ]),
-              if (data.days.isEmpty)
+              if (stale)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      'Last updated ${_date(ottawaDate(data.fetchedAt))}. '
+                      'This is no longer being updated.',
+                    ),
+                  ),
+                )
+              else ...[
+                _card('Now', [
+                  if (state?.now.place case final place?) Text(place.name),
+                  Text(state?.now.event?.text ?? 'No public event right now'),
+                ]),
+                _card('Next', [
+                  if (next == null)
+                    const Text('No upcoming public event')
+                  else ...[
+                    pmEvent(next),
+                    Text(_countdown(next.startsAt!.difference(now))),
+                  ],
+                ]),
+              ],
+              if (data.days.isEmpty && !stale)
                 const Text(
                   'No itinerary published yet. The PMO posts tomorrow\'s around 5 p.m.',
                 ),
@@ -403,7 +441,9 @@ class _ItemPageState extends State<_ItemPage> {
   }
 
   Future<void> _reload() async {
-    setState(() => _future = widget.pm.item(widget.id));
+    setState(() {
+      _future = widget.pm.item(widget.id);
+    });
     try {
       await _future;
     } catch (_) {

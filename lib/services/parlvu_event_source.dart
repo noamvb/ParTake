@@ -135,13 +135,21 @@ class ParlVuEventSource implements EventSource {
   }
 
   @override
-  Future<List<ListingEvent>> liveNow({bool refresh = false}) async =>
-      (await day(parliamentDate(_now()), refresh: refresh))
-          .where(
-            (e) =>
-                e.status == EventStatus.live || e.status == EventStatus.paused,
-          )
-          .toList();
+  Future<List<ListingEvent>> liveNow({bool refresh = false}) async {
+    // A sitting that runs past Ottawa midnight stays listed under the day it
+    // began, so yesterday is asked for too.
+    final today = parliamentDate(_now());
+    final events = await range(
+      today.subtract(const Duration(days: 1)),
+      today,
+      refresh: refresh,
+    );
+    return events
+        .where(
+          (e) => e.status == EventStatus.live || e.status == EventStatus.paused,
+        )
+        .toList();
+  }
 
   @override
   Future<EventDetail> detail(int id, {bool refresh = false}) async {

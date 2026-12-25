@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:parlvu/parlvu.dart';
+import 'package:partake/core/library.dart';
 import 'package:partake/player/player_session.dart';
 import 'package:partake/ui/open_request.dart';
 
@@ -29,6 +33,35 @@ void main() {
     expect(session.controller.playing, isTrue);
     return (session, engine);
   }
+
+  test('audio only stops live captions from fetching video', () async {
+    final live = parseEventPage(
+      File('packages/parlvu/test/fixtures/event_live_hoc143_45729.html')
+          .readAsStringSync(),
+      id: 45729,
+    );
+    final library = FakeLibrary();
+    await library.updateSettings(
+      const AppSettings(language: AudioLanguage.english),
+    );
+    final feed = FakeLiveCaptions();
+    final session = PlayerSession(
+      request: OpenRequest(
+        eventId: 45729,
+        title: 'HoC Sitting No. 143',
+        eventDate: DateTime.utc(2026, 9, 24),
+      ),
+      source: FakeEventSource(details: {45729: live}),
+      library: library,
+      engineFactory: FakeEngine.new,
+      liveCaptionsFactory: () => feed,
+    );
+    addTearDown(session.close);
+    await Future<void>.delayed(Duration.zero);
+    expect(feed.followed.last, isNotNull);
+    await session.controller.setAudioOnly(true, keepStream: true);
+    expect(feed.followed.last, isNull);
+  });
 
   test('playback that stops right after minimize resumes on the web', () async {
     final (session, engine) = await opened(resumeAfterMove: true);

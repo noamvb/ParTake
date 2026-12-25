@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../polls/polls_client.dart';
 import '../polls/polls_models.dart';
+import '../pm/pm_logic.dart' show ottawaDate;
 import '../watch/watch_client.dart';
 import 'riding_screen.dart';
 import 'polls_method_screen.dart';
@@ -28,8 +29,26 @@ String _date(DateTime date) {
   return '${days[date.weekday - 1]} ${date.day} ${months[date.month - 1]}';
 }
 
+/// Polls are fetched daily; older than this, they have stopped being updated.
+const pollsStaleAfter = Duration(days: 3);
+
+/// What to say about data last fetched at [fetchedAt], or null while current.
+String? pollsStaleNotice(String? fetchedAt, DateTime now) {
+  final at = DateTime.tryParse(fetchedAt ?? '');
+  if (at == null || now.difference(at) <= pollsStaleAfter) return null;
+  final day = ottawaDate(at);
+  return 'Polls last updated ${_date(day)} ${day.year}. '
+      'They are no longer being updated.';
+}
+
 class PollsScreen extends StatefulWidget {
-  const PollsScreen({super.key, required this.polls, this.openLink});
+  const PollsScreen({
+    super.key,
+    required this.polls,
+    this.openLink,
+    this.now,
+  });
+  final DateTime Function()? now;
   final PollsClient polls;
   final Future<bool> Function(Uri)? openLink;
   @override
@@ -46,15 +65,35 @@ class _PollsScreenState extends State<PollsScreen> {
   bool _moreLoading = false;
   String _region = 'CAN';
   int _generation = 0;
+  PollsSource? _listSource;
+  late DateTime _loadedAt;
+  Timer? _timer;
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
 
   @override
   void initState() {
     super.initState();
     unawaited(_reload());
+    _timer = Timer.periodic(const Duration(hours: 1), (_) {
+      // A window left open must not call its own old copy out of date.
+      if (_now().difference(_loadedAt) >= const Duration(hours: 6)) {
+        unawaited(_reload());
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   Future<void> _reload() async {
     final generation = ++_generation;
+    _loadedAt = _now();
     setState(() {
       _summaryLoading = _leadersLoading = _listLoading = true;
       _summaryError = _leadersError = _listError = null;
@@ -102,7 +141,10 @@ class _PollsScreenState extends State<PollsScreen> {
       final page = await widget.polls.list(before: before);
       if (mounted && generation == _generation) {
         setState(() {
-          if (before == null) _polls.clear();
+          if (before == null) {
+            _polls.clear();
+            _listSource = page.source;
+          }
           _polls.addAll(page.polls);
           _next = page.next;
           _listError = null;
@@ -304,12 +346,24 @@ class _PollsScreenState extends State<PollsScreen> {
   @override
   Widget build(BuildContext context) {
     final leaders = _leaders;
+    final now = _now();
+    final leadersNotice = pollsStaleNotice(leaders?.source.fetchedAt, now);
+    final notice = _listSource == null
+        ? leadersNotice
+        : pollsStaleNotice(_listSource!.fetchedAt, now);
     return RefreshIndicator(
       onRefresh: _reload,
       child: ListView(
         padding: const EdgeInsets.all(16),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
+          if (notice != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(notice),
+              ),
+            ),
           if (_summaryLoading)
             const Center(child: CircularProgressIndicator())
           else if (_summaryError case WatchHttpException(status: 404))
@@ -324,6 +378,8 @@ class _PollsScreenState extends State<PollsScreen> {
           else if (_leadersError != null)
             _failure(_leadersError!, () => unawaited(_reload()))
           else if (leaders != null) ...[
+            if (leadersNotice != null && leadersNotice != notice)
+              Text(leadersNotice),
             const Text('Best PM'),
             for (final p
                 in (leaders.bestPm.toList()
@@ -399,7 +455,8 @@ class _PollsScreenState extends State<PollsScreen> {
           FilledButton.tonal(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => RidingsScreen(polls: widget.polls),
+                builder: (_) =>
+                    RidingsScreen(polls: widget.polls, staleNotice: notice),
               ),
             ),
             child: const Text('Ridings'),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -345,6 +346,78 @@ void main() {
     );
     await c.close();
   });
+  WatchRecord stored(Duration position) => WatchRecord(
+    eventId: 45750,
+    title: row.title,
+    eventDate: date,
+    position: position,
+    duration: const Duration(minutes: 30),
+    updatedAt: DateTime.utc(2026),
+  );
+
+  test('a position from before playback starts is never stored', () async {
+    final lib = FakeLibrary();
+    await lib.saveProgress(stored(const Duration(seconds: 600)));
+    final e = FakeEngine();
+    final c = PlayerController(source: source(), library: lib, engine: e);
+    await c.open(request(event: row, resume: const Duration(seconds: 600)));
+    e.emitPosition(Duration.zero);
+    e.emitPosition(const Duration(seconds: 1));
+    await Future<void>.delayed(Duration.zero);
+    await c.togglePlay();
+    await Future<void>.delayed(Duration.zero);
+    expect(lib.record(45750)!.position, const Duration(seconds: 600));
+    await c.close();
+    expect(lib.record(45750)!.position, const Duration(seconds: 600));
+  });
+
+  test('a finished recording opens from the start', () async {
+    final lib = FakeLibrary();
+    await lib.saveProgress(stored(const Duration(minutes: 30)));
+    final e = FakeEngine();
+    final c = PlayerController(source: source(), library: lib, engine: e);
+    await c.open(request(event: row, resume: const Duration(minutes: 30)));
+    expect(e.opened.single.start, isNull);
+    await c.close();
+  });
+
+  test('a day listing that never answers does not hold up playback', () async {
+    final c = PlayerController(
+      source: _DaySource(
+        details: {45750: detail},
+        listing: Completer<List<ListingEvent>>().future,
+      ),
+      library: FakeLibrary(),
+      engine: FakeEngine(),
+    );
+    var opened = false;
+    unawaited(c.open(request()).then((_) => opened = true));
+    await Future<void>.delayed(Duration.zero);
+    expect(opened, isTrue);
+    expect(c.phase, PlayerPhase.ready);
+    await c.close();
+  });
+
+  test('a failed day listing keeps playing and keeps the place', () async {
+    final lib = FakeLibrary();
+    await lib.saveProgress(stored(const Duration(seconds: 100)));
+    final failing = Completer<List<ListingEvent>>();
+    final e = FakeEngine();
+    final c = PlayerController(
+      source: _DaySource(details: {45750: detail}, listing: failing.future),
+      library: lib,
+      engine: e,
+    );
+    await c.open(request(resume: const Duration(seconds: 100)));
+    failing.completeError(StateError('no listing'));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.phase, PlayerPhase.ready);
+    e.emitPosition(const Duration(seconds: 200));
+    await Future<void>.delayed(Duration.zero);
+    await c.close();
+    expect(lib.record(45750)!.position, const Duration(seconds: 200));
+  });
+
   test('looks up listing row then speakers when no row supplied', () async {
     final (c, _, _, s) = await opened();
     expect(s.calls, containsAllInOrder(['day 2026-09-23', 'speakers 45750']));
@@ -785,6 +858,15 @@ void main() {
       feed.dispose();
     },
   );
+}
+
+class _DaySource extends FakeEventSource {
+  _DaySource({required super.details, required this.listing});
+  final Future<List<ListingEvent>> listing;
+
+  @override
+  Future<List<ListingEvent>> day(DateTime ottawaDate, {bool refresh = false}) =>
+      listing;
 }
 
 class _RecordingLibrary extends FakeLibrary {
