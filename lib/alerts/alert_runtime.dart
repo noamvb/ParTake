@@ -157,7 +157,7 @@ Future<void> _syncNow() async {
   final client = ParlVuClient();
   try {
     final events = await client.eventsBetween(
-      today,
+      firstSyncDay(now),
       tomorrow,
       includeUpcoming: true,
     );
@@ -256,6 +256,15 @@ Future<void> _checkAlarm(int id, Map<String, dynamic> params) async {
     } else {
       await _removeScheduled(prefs, id);
     }
+  } catch (_) {
+    // Nothing else re-checks this meeting until the next periodic sync.
+    final retry = afterFailedCheck(scheduledStart: scheduledStart, now: now);
+    if (retry case CheckAgain(:final at)) {
+      await _armPm(at, id, params);
+    } else {
+      await _removeScheduled(prefs, id);
+    }
+    rethrow;
   } finally {
     client.close();
   }
