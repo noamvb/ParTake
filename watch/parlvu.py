@@ -11,6 +11,10 @@ from watch.store import connect, iso, set_meta
 
 BASE = "https://parlvu.parl.gc.ca"
 OTTAWA = ZoneInfo("America/Toronto")
+# ParlVU can publish archive captions long after an event ends: after the three
+# quick tries, ask again this often, for events this recent.
+NOCC_RETRY = timedelta(hours=6)
+NOCC_GIVE_UP = timedelta(days=10)
 
 
 def ottawa_utc(value):
@@ -194,8 +198,10 @@ def poll_parlvu(data_dir, fetch, sleep, now, max_days=60, max_pages=5):
         _save_events(data_dir, parse_upcoming(body), now)
         with connect(data_dir) as db:
             pending = db.execute("SELECT id FROM events WHERE status=-1 AND captions IN ('none','live') "
-                                 "AND coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key='parlvu:nocc:' || events.id),0)<3 "
-                                 "ORDER BY scheduled_start DESC LIMIT ?", (max_pages,)).fetchall()
+                                 "AND (coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key='parlvu:nocc:' || events.id),0)<3 "
+                                 "OR (scheduled_start>=? AND coalesce((SELECT value FROM meta WHERE key='parlvu:nocc_at:' || events.id),'')<=?)) "
+                                 "ORDER BY scheduled_start DESC LIMIT ?",
+                                 (iso(now - NOCC_GIVE_UP), iso(now - NOCC_RETRY), max_pages)).fetchall()
         for event in pending:
             event_id = event["id"]
             try:
@@ -216,6 +222,7 @@ def poll_parlvu(data_dir, fetch, sleep, now, max_days=60, max_pages=5):
                         key = "parlvu:nocc:" + event_id
                         previous = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
                         set_meta(db, key, str(int(previous[0]) + 1 if previous else 1))
+                        set_meta(db, "parlvu:nocc_at:" + event_id, iso(now))
             except Exception as exc:
                 error = str(exc) or type(exc).__name__
         return _status(data_dir, now, error)
