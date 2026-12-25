@@ -50,6 +50,14 @@ void main() {
     expect(playlist.windowStart, DateTime.utc(2026, 9, 24, 7, 41, 38));
   });
 
+  test('a stream that ends is re-served with its end marker', () {
+    final playlist = LivePlaylist()..merge(upstream, base);
+    expect(playlist.render(), isNot(contains('#EXT-X-ENDLIST')));
+    playlist.merge('$slid#EXT-X-ENDLIST\n', base);
+    expect(playlist.ended, isTrue);
+    expect(playlist.render(), endsWith('s_104.ts\n#EXT-X-ENDLIST\n'));
+  });
+
   test('only a live media playlist is proxied', () {
     expect(LivePlaylist.isLiveMedia(upstream), isTrue);
     expect(LivePlaylist.isLiveMedia('$upstream#EXT-X-ENDLIST\n'), isFalse);

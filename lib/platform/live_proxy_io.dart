@@ -81,7 +81,9 @@ class _IoLiveProxy implements LiveProxy {
   }
 
   Future<void> _refresh() {
-    if (DateTime.now().difference(_fetchedAt) < const Duration(seconds: 4)) {
+    // An ended stream gains nothing more, and its upstream may go away.
+    if (_playlist.ended ||
+        DateTime.now().difference(_fetchedAt) < const Duration(seconds: 4)) {
       return Future.value();
     }
     return _refreshing ??= () async {

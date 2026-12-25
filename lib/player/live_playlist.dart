@@ -16,6 +16,9 @@ class LivePlaylist {
   /// when the playlist has none.
   DateTime? windowStart;
 
+  /// Whether upstream has marked the stream as over (`#EXT-X-ENDLIST`).
+  bool ended = false;
+
   /// Number of segments held.
   int get length => _segments.length;
 
@@ -55,6 +58,8 @@ class LivePlaylist {
       if (line.isEmpty) continue;
       if (line.startsWith('#STARTTIME:') && _segments.isEmpty) {
         windowStart = DateTime.tryParse(line.substring(11).trim());
+      } else if (line == '#EXT-X-ENDLIST') {
+        ended = true;
       } else if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
         sequence = int.tryParse(line.substring(22).trim());
       } else if (line.startsWith('#EXT-X-TARGETDURATION:')) {
@@ -92,6 +97,7 @@ class LivePlaylist {
         ..writeln('#EXTINF:${seconds.toStringAsFixed(3)},')
         ..writeln(s.uri);
     }
+    if (ended) out.writeln('#EXT-X-ENDLIST');
     return out.toString();
   }
 }
