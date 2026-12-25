@@ -182,6 +182,9 @@ void main() {
       const WatchFollow(kind: 'votes', label: 'All votes', votesFilter: 'all'),
     );
     expect(watch.follows.where((f) => legacyKeyOf(f) == null), hasLength(5));
+    // A real server refuses the ids of another one.
+    expect(server.puts, hasLength(2));
+    expect(server.puts.expand((put) => put).every((f) => f.id == null), isTrue);
   });
   test('18 a removal on a new server is not undone', () async {
     for (final gone in seamList().follows) {
