@@ -151,6 +151,33 @@ void main() {
     );
   });
 
+  test('a sitting still live after Ottawa midnight stays in liveNow', () async {
+    const yesterday =
+        '{"Weeks":[{"ContentEntityDatas":[{"Id":7,"Title":"HoC Sitting No. 1",'
+        '"ScheduledStart":"2026-09-23T14:00:00","EntityStatus":1}]}]}';
+    final source = ParlVuEventSource(
+      parlvu: ParlVuClient(
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('GetUpcomingEvents')) {
+            return http.Response('{"ContentEntityDatas":[]}', 200);
+          }
+          return http.Response(
+            request.url.queryParameters['fromDate'] == '20260923'
+                ? yesterday
+                : '{"Weeks":[]}',
+            200,
+          );
+        }),
+      ),
+      openParliament: OpenParliamentClient(
+        httpClient: MockClient((_) async => http.Response('{}', 200)),
+      ),
+      // 01:00 in Ottawa on the 24th.
+      now: () => DateTime.utc(2026, 9, 24, 5),
+    );
+    expect((await source.liveNow()).map((e) => e.id), [7]);
+  });
+
   test('past day does not request upcoming events', () async {
     final paths = <String>[];
     final source = ParlVuEventSource(
