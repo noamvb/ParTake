@@ -43,6 +43,29 @@ List<AlarmPlan> planAlarms(
   ];
 }
 
+/// Already scheduled meetings that are running late: past their start time but
+/// not begun. Their alarm is still re-checking them, so a sync must keep it.
+Set<int> lateAlarms(
+  List<ListingEvent> events,
+  Set<String> follows,
+  Set<int> scheduled,
+  Set<int> notified,
+  DateTime now,
+) => {
+  for (final event in events)
+    if (scheduled.contains(event.id) &&
+        follows.contains(followKeyOf(event)) &&
+        !event.scheduledStart.isAfter(now) &&
+        decideCheck(
+              row: event,
+              scheduledStart: event.scheduledStart,
+              now: now,
+              alreadyNotified: notified.contains(event.id),
+            )
+            is CheckAgain)
+      event.id,
+};
+
 List<ListingEvent> liveToNotify(
   List<ListingEvent> events,
   Set<String> follows,

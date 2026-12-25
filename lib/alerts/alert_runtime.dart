@@ -169,8 +169,11 @@ Future<void> _syncNow() async {
     }
 
     final plans = planAlarms(events, follows, now);
-    final newIds = plans.map((plan) => plan.eventId).toSet();
     final oldIds = _readIds(prefs.getStringList('alerts.scheduled'));
+    final newIds = {
+      ...plans.map((plan) => plan.eventId),
+      ...lateAlarms(events, follows, oldIds, notified, now),
+    };
     for (final id in oldIds.difference(newIds)) {
       await AndroidAlarmManager.cancel(id);
     }
@@ -217,8 +220,9 @@ Future<void> _checkAlarm(int id, Map<String, dynamic> params) async {
   final today = parliamentDate(now);
   final client = ParlVuClient();
   try {
+    // A late meeting can begin after Ottawa midnight: look from its own day.
     final events = await client.eventsBetween(
-      today,
+      parliamentDate(scheduledStart),
       today,
       includeUpcoming: true,
     );

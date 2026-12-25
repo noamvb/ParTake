@@ -89,6 +89,26 @@ void main() {
     ]);
   });
 
+  test('lateAlarms keeps a scheduled meeting that has not begun', () {
+    final late = now.subtract(const Duration(minutes: 10));
+    final events = [
+      event(1, 'FEWO late', EventStatus.notStarted, late),
+      event(2, 'FEWO live', EventStatus.live, late),
+      event(3, 'FEWO cancelled', EventStatus.cancelled, late),
+      event(4, 'FEWO unscheduled', EventStatus.notStarted, late),
+      event(
+        5,
+        'FEWO abandoned',
+        EventStatus.notStarted,
+        now.subtract(const Duration(minutes: 61)),
+      ),
+      event(6, 'ETHI unfollowed', EventStatus.notStarted, late),
+      event(7, 'FEWO notified', EventStatus.notStarted, late),
+    ];
+    expect(planAlarms(events, {'FEWO'}, now), isEmpty);
+    expect(lateAlarms(events, {'FEWO'}, {1, 2, 3, 5, 6, 7}, {7}, now), {1});
+  });
+
   test('liveToNotify selects followed live and paused not notified', () {
     final live = event(1, 'FEWO live', EventStatus.live, now);
     final paused = event(2, 'ETHI paused', EventStatus.paused, now);
