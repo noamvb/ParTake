@@ -36,9 +36,7 @@ class ParlVuClient {
   };
 
   Future<http.Response> _get(Uri uri) async {
-    final response = await _client
-        .get(uri, headers: _headers)
-        .timeout(timeout);
+    final response = await _client.get(uri, headers: _headers).timeout(timeout);
     if (response.statusCode != 200) {
       throw ParlVuHttpException(uri, response.statusCode);
     }
