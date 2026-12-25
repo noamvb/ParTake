@@ -89,12 +89,17 @@ Future<int> syncDeckAlerts({
   final since = DateTime.tryParse(prefs.getString('watch.alertsSince') ?? '');
   if (since == null) {
     await prefs.setString('watch.alertsSince', isoUtcSeconds(clock));
+    await prefs.setString('watch.alertsFrom', isoUtcSeconds(clock));
     return 0;
   }
+  // The overlap never reaches back to before the install.
+  final from = DateTime.tryParse(prefs.getString('watch.alertsFrom') ?? '');
+  var ask = since.subtract(_overlap);
+  if (from != null && ask.isBefore(from)) ask = from;
   final client = clientFor(uri);
   final List<WatchAlert> alerts;
   try {
-    alerts = await client.alerts(since: since.subtract(_overlap));
+    alerts = await client.alerts(since: ask);
   } finally {
     client.close();
   }

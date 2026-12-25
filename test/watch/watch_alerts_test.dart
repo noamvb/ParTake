@@ -187,4 +187,22 @@ void main() {
     });
     expect(prefs.getString('watch.alertsSince'), '2026-10-19T17:00:00Z');
   });
+
+  test('12 the sync after an install asks for nothing older than it', () async {
+    final now = DateTime.utc(2026, 10, 19, 15, 10);
+    SharedPreferences.setMockInitialValues({'watch.address': address});
+    final prefs = await SharedPreferences.getInstance();
+    final server = FakeWatchServer();
+    Future<int> run() => syncDeckAlerts(
+      prefs: prefs,
+      clientFor: (uri) => server.client(uri, ''),
+      show: (alert, details) async {},
+      now: () => now,
+    );
+    await run();
+    await run();
+    expect(server.alertsRequests.single.queryParameters, {
+      'since': '2026-10-19T15:10:00Z',
+    });
+  });
 }
