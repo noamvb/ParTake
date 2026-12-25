@@ -291,6 +291,7 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({
       'watch.cache': seam,
+      'watch.followsServer': 'http://deck.test',
       'watch.imported': true,
     });
     final prefs = await SharedPreferences.getInstance();

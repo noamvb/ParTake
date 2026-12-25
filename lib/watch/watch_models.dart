@@ -111,6 +111,17 @@ class WatchFollow {
     committeeCode: json['committee']?['code'] as String?,
   );
 
+  /// The same follow for a server that has never seen it.
+  WatchFollow asNew() => WatchFollow(
+    kind: kind,
+    label: label,
+    topic: topic,
+    bill: bill,
+    mp: mp,
+    votesFilter: votesFilter,
+    committeeCode: committeeCode,
+  );
+
   Map<String, Object?> toJson() => {
     if (id != null) 'id': id,
     'kind': kind,

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:partake/watch/watch_follows.dart';
@@ -18,10 +20,14 @@ void main() {
     List<String> local = const [],
     List<WatchFollow> remote = const [],
     bool imported = true,
+    WatchFollowList? cache,
+    String? syncedWith = 'http://deck.test',
   }) async {
     SharedPreferences.setMockInitialValues({
       'watch.imported': imported,
       'watch.legacySynced': base,
+      'watch.followsServer': ?syncedWith,
+      if (cache != null) 'watch.cache': jsonEncode(cache.toJson()),
     });
     prefs = await SharedPreferences.getInstance();
     library = FakeLibrary();
@@ -141,5 +147,50 @@ void main() {
       'ETHI',
       'FEWO',
     });
+  });
+  test('15 a new server gets the whole list of the last one', () async {
+    final stars = keys(seamList().follows).toList();
+    await setup(
+      base: stars,
+      local: stars,
+      cache: seamList(),
+      syncedWith: 'http://old.test',
+    );
+    await watch.sync();
+    expect(library.follows, stars.toSet());
+    expect(server.puts, hasLength(1));
+    expect(server.puts.single.map((f) => f.kind).toSet(), hasLength(7));
+    expect(server.puts.single.every((f) => f.id == null), isTrue);
+    expect(watch.follows, hasLength(7));
+    await watch.sync();
+    expect(server.puts, hasLength(1));
+    expect(library.follows, stars.toSet());
+  });
+  test('16 a list that another device brought is not doubled', () async {
+    await setup(
+      cache: seamList(),
+      syncedWith: null,
+      remote: [for (final follow in seamList().follows) follow.asNew()],
+    );
+    await watch.sync();
+    expect(server.puts, isEmpty);
+    expect(watch.follows, hasLength(7));
+  });
+  test('17 an edit on a new server keeps the old list', () async {
+    await setup(cache: seamList(), syncedWith: null);
+    await watch.add(
+      const WatchFollow(kind: 'votes', label: 'All votes', votesFilter: 'all'),
+    );
+    expect(watch.follows.where((f) => legacyKeyOf(f) == null), hasLength(5));
+  });
+  test('18 a removal on a new server is not undone', () async {
+    for (final gone in seamList().follows) {
+      if (gone.kind != 'house' && gone.kind != 'mp') continue;
+      await setup(local: ['HOC'], cache: seamList(), syncedWith: null);
+      await watch.remove(gone.id!);
+      await watch.sync();
+      expect(watch.follows, hasLength(4));
+      expect(watch.follows.any((f) => f.kind == gone.kind), isFalse);
+    }
   });
 }
