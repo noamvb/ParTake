@@ -111,7 +111,7 @@ void main() {
       final base = prefs.getStringList('watch.legacySynced');
       server.offline = true;
       await watch.sync();
-      expect(watch.lastError, 'Deck unreachable');
+      expect(watch.lastError, 'Server unreachable');
       expect(library.follows, {'ETHI'});
       expect(prefs.getString('watch.cache'), cache);
       expect(prefs.getStringList('watch.legacySynced'), base);

@@ -206,7 +206,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
         padding: const EdgeInsets.only(left: 16, right: 8),
         child: Row(
           children: [
-            const Expanded(child: Text('On the Deck')),
+            const Expanded(child: Text('On the server')),
             IconButton(
               tooltip: 'Add a follow',
               icon: const Icon(Icons.add),
@@ -216,7 +216,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Deck connection',
+              tooltip: 'Server connection',
               icon: const Icon(Icons.settings_ethernet),
               onPressed: () => showDeckConnection(context, watch),
             ),
@@ -232,7 +232,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'Connect to the Deck to follow topics, bills, MPs and votes.',
+            'Connect to the server to follow topics, bills, MPs and votes.',
           ),
         ),
       for (final follow in watch.follows)

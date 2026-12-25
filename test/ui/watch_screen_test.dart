@@ -289,7 +289,7 @@ void main() {
     await _pumpFeed(tester, null);
     expect(
       find.text(
-        'Parliament watch runs on the Deck. Set up the Deck connection in Following.',
+        'Parliament watch needs a server. Set up the server connection in Following.',
       ),
       findsOneWidget,
     );

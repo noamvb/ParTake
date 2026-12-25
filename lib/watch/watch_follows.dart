@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/library.dart';
+import 'server_address.dart';
 import 'watch_client.dart';
 import 'watch_digests.dart';
 import 'watch_feed.dart';
@@ -45,7 +46,7 @@ class WatchFollows extends ChangeNotifier {
   String? _lastError;
   DateTime? _lastSyncedAt;
 
-  String get address => _prefs.getString('watch.address') ?? _defaultAddress;
+  String get address => savedServerAddress(_prefs) ?? _defaultAddress;
   String get token => _prefs.getString('watch.token') ?? '';
   List<WatchFollow> get follows => _cache?.follows ?? const [];
   bool get syncing => _syncing;
@@ -141,12 +142,12 @@ class WatchFollows extends ChangeNotifier {
       _lastError = 'Wrong token';
     } on WatchHttpException catch (error) {
       _lastError = error.status == 0
-          ? 'Deck unreachable'
-          : 'Deck error ${error.status}';
+          ? 'Server unreachable'
+          : 'Server error ${error.status}';
     } on WatchConflict {
-      _lastError = 'Deck changed; try again';
+      _lastError = 'The list on the server changed; try again';
     } on FormatException {
-      _lastError = 'Deck response invalid';
+      _lastError = 'Server response invalid';
     }
     _changed();
   }

@@ -15,7 +15,7 @@ import 'update/update_check.dart';
 import 'services/parlvu_event_source.dart';
 import 'services/prefs_library.dart';
 import 'ui/open_request.dart';
-import 'watch/watch_alerts.dart';
+import 'watch/server_address.dart';
 import 'watch/watch_follows.dart';
 
 Future<void> main() async {
@@ -25,12 +25,12 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   final library = PrefsLibrary(prefs);
   final features = AppFeatures.forPlatform();
-  // Windows is viewer only: no Deck connection at all.
+  // Windows is viewer only: no server connection at all.
   final watch = features.deck
       ? WatchFollows(
           prefs: prefs,
           library: library,
-          defaultAddress: kIsWeb ? Uri.base.origin : deckDefaultAddress,
+          defaultAddress: kIsWeb ? Uri.base.origin : defaultServerAddress,
         )
       : null;
   final source = ParlVuEventSource(

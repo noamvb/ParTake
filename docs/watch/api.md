@@ -1,4 +1,4 @@
-# Parliament watch HTTP API - contract between the Deck service and ParTake
+# Parliament watch HTTP API - contract between the service and ParTake
 
 Draft, 11 Oct 2026, part of [PLAN.md](PLAN.md). The service (`watch/`,
 127.0.0.1:8798) and the app are built against this file; change it here
@@ -7,17 +7,18 @@ first, then in both.
 ## Conventions
 
 - Clients reach the API at `/watch/api/...` on the ParTake web origin
-  (the Deck's `partake_server.py` proxies it to the service's `/api/...`).
-  Android uses the configured Deck address, default
-  `http://100.98.120.41:8797`.
+  (`partake_server.py` proxies it to the service's `/api/...`).
+  Android uses the configured server address, default
+  `http://noam-desktop:8797` (the owner's PC on Tailscale; until 6 December
+  2026 the Deck).
 - JSON, UTF-8, `Cache-Control: no-store`. Timestamps are ISO 8601 UTC ending
   in `Z`. Dates (`YYYY-MM-DD`) are Ottawa calendar dates.
 - Errors: HTTP 4xx/5xx with `{"error": "<message>"}`. Unknown id: 404.
   Bad parameter: 400. Stale `version` on write: 409.
 - Writes (`PUT`, `POST`, `DELETE`) need `Authorization: Bearer <token>`; the
-  token is generated on the Deck at install (`watch/token`) and typed into
-  the app once. Reads need no token (the API is only reachable over the home
-  network and Tailscale).
+  token is generated on the server at first start (`token` in its data
+  folder) and typed into the app once. Reads need no token (the API is only
+  reachable over the home network and Tailscale).
 - Ids are strings. MP ids are ourcommons `PersonId` (`"123447"`). Bill ids are
   `"45-1/C-37"`. Division ids are `"45-1/178"`. ParlVU event ids are the
   ParlVU numeric id as a string (`"45735"`).
