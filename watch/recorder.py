@@ -180,6 +180,12 @@ def record(data_dir, event_id, fetch, sleep, now, idle_s=600, max_loops=None):
             vod_base = None
             if ended and event['recording_start'] is not None and event['preroll_s'] is not None:
                 vod_base = datetime.fromisoformat(event['recording_start']) - timedelta(seconds=event['preroll_s'])
+            if segments and segments[-1][0] < last_sequence - len(segments):
+                # The stream restarted its numbering. A playlist only slightly
+                # behind is a slow mirror, so it takes more than a window.
+                write(lines.flush(last_pts), last_sequence, vod_base)
+                decoder, lines, last_pts = Decoder(), Lines(), None
+                anchor, anchors, last_sequence = None, [], -1
             for index, (sequence, url, duration, program_time) in enumerate(segments):
                 if sequence <= last_sequence:
                     continue

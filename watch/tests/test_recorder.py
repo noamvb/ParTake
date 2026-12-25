@@ -119,6 +119,21 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(self.rows(), before)
         self.assertEqual(self.urls, [MASTER, MEDIA])
 
+    def test_restarted_sequence_numbers_are_recorded(self):
+        with connect(self.data) as db, db:
+            db.execute("INSERT INTO meta VALUES ('recorder:45735',?)",
+                       (json.dumps({"last_sequence": 5000, "anchor": None, "lines": 0}),))
+        self.assertEqual(self.run_record(), 0)
+        self.assertTrue(self.rows())
+        self.assertEqual(self.meta()["last_sequence"], 28)
+
+    def test_slightly_older_playlist_is_not_recorded_again(self):
+        with connect(self.data) as db, db:
+            db.execute("INSERT INTO meta VALUES ('recorder:45735',?)",
+                       (json.dumps({"last_sequence": 29, "anchor": None, "lines": 0}),))
+        self.assertEqual(self.run_record(), 0)
+        self.assertEqual(self.rows(), [])
+
     def test_archive_preserved(self):
         with connect(self.data) as db, db:
             db.execute("UPDATE events SET captions='archive'")
