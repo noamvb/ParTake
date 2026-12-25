@@ -119,6 +119,25 @@ void main() {
     });
   }
 
+  for (final (day, stale) in [(13, false), (20, true)]) {
+    testWidgets('polls fetched on the 12th, seen on the ${day}th', (
+      tester,
+    ) async {
+      final client = _client();
+      addTearDown(client.close);
+      await _show(
+        tester,
+        PollsScreen(polls: client, now: () => DateTime.utc(2026, 10, day)),
+      );
+      expect(
+        find.text(
+          'Polls last updated Mon 12 Oct 2026. They are no longer being updated.',
+        ),
+        stale ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
   testWidgets('How this works opens the methodology at the top', (
     tester,
   ) async {

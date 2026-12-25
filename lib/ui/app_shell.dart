@@ -227,7 +227,7 @@ class _AppShellState extends State<AppShell> {
         ),
       );
     }
-    return PollsScreen(key: ValueKey(client), polls: client);
+    return PollsScreen(key: ValueKey(client), polls: client, now: _now);
   }
 
   void _showDigests() {

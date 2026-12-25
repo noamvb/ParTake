@@ -91,8 +91,11 @@ String _searchKey(String text) {
 }
 
 class RidingsScreen extends StatefulWidget {
-  const RidingsScreen({super.key, required this.polls});
+  const RidingsScreen({super.key, required this.polls, this.staleNotice});
   final PollsClient polls;
+
+  /// Set when the polls have stopped being updated.
+  final String? staleNotice;
   @override
   State<RidingsScreen> createState() => _RidingsScreenState();
 }
@@ -138,6 +141,11 @@ class _RidingsScreenState extends State<RidingsScreen> {
     ),
     body: Column(
       children: [
+        if (widget.staleNotice case final notice?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Text(notice),
+          ),
         Padding(
           padding: const EdgeInsets.all(12),
           child: TextField(
@@ -193,8 +201,11 @@ class _RidingsScreenState extends State<RidingsScreen> {
                           ),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  RidingScreen(polls: widget.polls, id: r.id),
+                              builder: (_) => RidingScreen(
+                                polls: widget.polls,
+                                id: r.id,
+                                staleNotice: widget.staleNotice,
+                              ),
                             ),
                           ),
                         ),
@@ -208,9 +219,15 @@ class _RidingsScreenState extends State<RidingsScreen> {
 }
 
 class RidingScreen extends StatefulWidget {
-  const RidingScreen({super.key, required this.polls, required this.id});
+  const RidingScreen({
+    super.key,
+    required this.polls,
+    required this.id,
+    this.staleNotice,
+  });
   final PollsClient polls;
   final String id;
+  final String? staleNotice;
   @override
   State<RidingScreen> createState() => _RidingScreenState();
 }
@@ -279,6 +296,8 @@ class _RidingScreenState extends State<RidingScreen> {
   @override
   Widget build(BuildContext context) {
     final r = _riding;
+    // Old projections are not labelled as today's.
+    final latest = widget.staleNotice == null ? 'Now' : 'Last';
     final history = r?.history.toList()
       ?..sort((a, b) => a.date.compareTo(b.date));
     return Scaffold(
@@ -301,6 +320,7 @@ class _RidingScreenState extends State<RidingScreen> {
                 padding: const EdgeInsets.all(16),
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
+                  if (widget.staleNotice case final notice?) Text(notice),
                   Text(
                     r.mp == null ? 'Vacant' : '${r.mp!.name} (${r.mp!.party})',
                   ),
@@ -325,13 +345,13 @@ class _RidingScreenState extends State<RidingScreen> {
                       ],
                     ),
                     _bar('2025', r.results2025[p.code] ?? 0, p),
-                    _bar('Now', r.projection[p.code] ?? 0, p),
+                    _bar(latest, r.projection[p.code] ?? 0, p),
                   ],
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Now = 2025 result moved by the regional change in the polls.',
+                          '$latest = 2025 result moved by the regional change in the polls.',
                         ),
                       ),
                       IconButton(

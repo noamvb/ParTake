@@ -18,6 +18,13 @@ DateTime ottawaDate(DateTime instant) {
   return DateTime.utc(local.year, local.month, local.day);
 }
 
+/// PM data is fetched through the day and published at least twice daily;
+/// older than this, it has stopped being updated.
+const pmStaleAfter = Duration(hours: 36);
+
+bool pmIsStale(PmToday today, DateTime nowUtc) =>
+    nowUtc.difference(today.fetchedAt) > pmStaleAfter;
+
 class PmNowAndNext {
   const PmNowAndNext(this.now, this.next);
   final PmNow now;

@@ -64,6 +64,28 @@ void main() {
     await tester.scrollUntilVisible(find.text('Tomorrow · 2026-07-16'), 300);
     expect(find.text('Tomorrow · 2026-07-16'), findsOneWidget);
   });
+  testWidgets('an old snapshot shows its date and no Now card', (tester) async {
+    final client = _client([]);
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PmScreen(
+            pm: client,
+            now: () => DateTime.utc(2026, 7, 20),
+            showTiles: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Last updated 2026-07-15. This is no longer being updated.'),
+      findsOneWidget,
+    );
+    expect(find.text('Now'), findsNothing);
+    expect(find.text('Next'), findsNothing);
+  });
   testWidgets('10 Today empty itinerary message', (tester) async {
     await _show(tester, _client([], empty: true));
     expect(
