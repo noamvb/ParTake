@@ -174,6 +174,9 @@ def detect_divisions(db, now, follows):
             continue
         number = row['bill'].rsplit('/', 1)[-1].upper()
         for follow in wanted.get(number, []):
+            # A vote held before the follow is history, not news.
+            if follow.get('created_at') and _time(row['at']) < _time(follow['created_at']):
+                continue
             division = {key: row[key] for key in ('id', 'number', 'bill', 'description', 'result', 'yeas', 'nays', 'paired')}
             alert = dict(at=row['at'], kind='bill_vote', follow=follow['id'],
                          title=f"Vote on Bill {number}: {row['result']}",

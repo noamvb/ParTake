@@ -277,6 +277,15 @@ class AlertTests(unittest.TestCase):
 
         self.assertEqual(push.deliver(self.db, now + timedelta(seconds=30), Sender())['sent'], 1)
 
+    def test_26_vote_before_the_follow_is_not_alerted(self):
+        from watch.alerts import detect_divisions
+        now = datetime(2026, 10, 9, 12, 0, tzinfo=timezone.utc)
+        self.division(now - timedelta(hours=2))
+        newer = dict(bill_follow('C-39', 'f_new'), created_at='2026-10-09T11:00:00Z')
+        older = dict(bill_follow('C-39', 'f_old'), created_at='2026-10-09T09:00:00Z')
+        self.assertEqual(len(detect_divisions(self.db, now, [newer, older])), 1)
+        self.assertEqual([a['follow'] for a in self.alerts()], ['f_old'])
+
     def speaker(self):
         data = load('speaker-45552')
         seed(self.db, data, source='live')
