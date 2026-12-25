@@ -58,6 +58,36 @@ class DigestTests(unittest.TestCase):
             db.execute("UPDATE paragraphs SET superseded_by='doc'")
             self.assertIsNone(build(db, '2026-10-09', 'evening', NOW))
 
+    def seed_hansard(self, db, day):
+        db.execute("INSERT INTO documents VALUES ('hansard/45-1/149','hansard','45-1',149,NULL,?,'url','now')", (day,))
+        db.execute("UPDATE paragraphs SET document='hansard/45-1/149'")
+
+    def test_morning_rebuilds_after_embedding_and_takes_late_hansard(self):
+        with store.connect(self.data) as db:
+            digest_seed(db)
+            self.seed_hansard(db, '2026-10-09')
+            db.execute("DELETE FROM matches WHERE item_id='late'")
+            db.commit()
+        # Nine days after the sitting, and no paragraph has a vector yet.
+        base = [sys.executable, '-m', 'watch.digest', '--data', self.data, '--kind', 'morning', '--today', '2026-10-18']
+        run = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, 'd_2026-10-09_morning 1'))
+        # Still incomplete and nothing new: the stored digest is left as it was.
+        with store.connect(self.data) as db, db:
+            db.execute("UPDATE digests SET created_at='first'")
+        run = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout), (0, ''))
+        with store.connect(self.data) as db, db:
+            self.assertEqual(db.execute('SELECT created_at FROM digests').fetchone()[0], 'first')
+            db.execute("INSERT INTO matches VALUES ('f_ghi234','paragraph','late',.7,'2026-10-10T03:30:00Z')")
+            db.execute("INSERT INTO vectors SELECT id,'model',x'00' FROM paragraphs")
+        run = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, 'd_2026-10-09_morning 2'))
+        with store.connect(self.data) as db, db:
+            self.assertEqual(db.execute("SELECT count(*) FROM meta WHERE key LIKE 'digest:partial:%'").fetchone()[0], 0)
+        run = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout), (0, ''))
+
     def test_cli_dates(self):
         with store.connect(self.data) as db:
             digest_seed(db)

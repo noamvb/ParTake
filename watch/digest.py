@@ -5,12 +5,14 @@ from datetime import date, datetime, timedelta, timezone
 import json
 from zoneinfo import ZoneInfo
 
-from watch import feed, store
+from watch import feed, match, store
 from watch.opinion import notes
 
 
 OTTAWA = ZoneInfo('America/Toronto')
 SEAT_LINE = 10
+# How far back a morning run looks for Hansard that arrived late.
+LOOKBACK = timedelta(days=14)
 
 
 def item_count(body):
@@ -45,6 +47,16 @@ def _opinion(db, day):
     return {'kind': 'opinion', 'text': text}
 
 
+def _incomplete(db, day):
+    """True while topic matching may still add to a day's records: embedding failed or has not reached them."""
+    status = db.execute("SELECT value FROM meta WHERE key='source:embed'").fetchone()
+    if status and not json.loads(status[0])['ok']:
+        return True
+    rows = db.execute('SELECT p.lang,p.text_en,p.text_fr FROM paragraphs p JOIN documents d ON d.id=p.document '
+                      'WHERE d.date=? AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.paragraph=p.id)', (day,))
+    return any(match.embeddable(row) for row in rows)
+
+
 def build(db, date, kind, now):
     if kind not in ('evening', 'morning'):
         raise ValueError('unknown digest kind')
@@ -72,8 +84,15 @@ def build(db, date, kind, now):
         body['opinion'] = opinion
     with db:
         db.execute('INSERT INTO digests VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
-                   'created_at=excluded.created_at,replaces=excluded.replaces,body=excluded.body',
+                   'created_at=excluded.created_at,replaces=excluded.replaces,body=excluded.body '
+                   'WHERE digests.body<>excluded.body',
                    (body['id'], date, kind, store.iso(now), replaces, json.dumps(body)))
+        if kind == 'morning':
+            # A marked digest is built again by the next morning run.
+            if _incomplete(db, date):
+                store.set_meta(db, 'digest:partial:' + body['id'], '1')
+            else:
+                db.execute('DELETE FROM meta WHERE key=?', ('digest:partial:' + body['id'],))
     return body
 
 
@@ -93,12 +112,16 @@ def main(argv=None):
             dates = [today.isoformat()]
         else:
             dates = [row[0] for row in db.execute("SELECT DISTINCT date FROM documents WHERE source='hansard' "
-                                                "AND date>=? AND date<? AND NOT EXISTS "
-                                                "(SELECT 1 FROM digests WHERE digests.date=documents.date AND kind='morning') ORDER BY date",
-                                                ((today - timedelta(days=3)).isoformat(), today.isoformat()))]
+                                                "AND date>=? AND date<? AND (NOT EXISTS "
+                                                "(SELECT 1 FROM digests WHERE digests.date=documents.date AND kind='morning') "
+                                                "OR EXISTS (SELECT 1 FROM meta WHERE key='digest:partial:d_' || documents.date || '_morning')) "
+                                                "ORDER BY date",
+                                                ((today - LOOKBACK).isoformat(), today.isoformat()))]
         for date in dates:
+            old = db.execute('SELECT body FROM digests WHERE id=?', ('d_%s_%s' % (date, args.kind),)).fetchone()
             body = build(db, date, args.kind, now)
-            if body:
+            # A rebuild that changed nothing is not reported.
+            if body and (args.date or old is None or old[0] != json.dumps(body)):
                 print(body['id'], item_count(body))
     return 0
 
