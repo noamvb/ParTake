@@ -64,6 +64,12 @@ class WatchAlert {
 const deckDefaultAddress = 'http://100.98.120.41:8797';
 
 const _staleAfter = Duration(minutes: 30);
+// A recorded result carries the vote time, but the Deck only finds it on a
+// later poll.
+const _resultStaleAfter = Duration(hours: 48);
+// Asks again from a little before the newest alert seen, in case one stamped
+// just under it was stored later; `watch.alertsShown` drops the repeats.
+const _overlap = Duration(minutes: 5);
 const _shownKeep = 200;
 
 /// Fetches Deck alerts newer than `watch.alertsSince` and shows each fresh,
@@ -88,7 +94,7 @@ Future<int> syncDeckAlerts({
   final client = clientFor(uri);
   final List<WatchAlert> alerts;
   try {
-    alerts = await client.alerts(since: since);
+    alerts = await client.alerts(since: since.subtract(_overlap));
   } finally {
     client.close();
   }
@@ -99,7 +105,8 @@ Future<int> syncDeckAlerts({
   var count = 0;
   for (final alert in alerts) {
     if (shown.contains(alert.id)) continue;
-    if (clock.difference(alert.at) > _staleAfter) continue;
+    final limit = alert.division == null ? _staleAfter : _resultStaleAfter;
+    if (clock.difference(alert.at) > limit) continue;
     await show(alert, notificationDetails(current.toLocal()));
     count++;
     shown.add(alert.id);

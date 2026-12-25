@@ -258,6 +258,25 @@ class AlertTests(unittest.TestCase):
             division=dict(id='45-1/178', number=178, bill='45-1/C-39', description='2nd reading of Bill C-39',
                           result='agreed', yeas=172, nays=143, paired=5)))
 
+    def test_25_late_result_is_fetched_and_pushed(self):
+        from watch import push
+        from watch.alerts import detect_divisions
+        from watch.api import alerts_since
+        now = datetime(2026, 10, 9, 12, 0, tzinfo=timezone.utc)
+        push.register(self.db, dict(channel='fcm', token='tok', device='phone'), now - timedelta(days=1))
+        self.division(now - timedelta(minutes=25))
+        self.assertEqual(len(detect_divisions(self.db, now, [bill_follow('C-39')])), 1)
+        # The app has already seen an alert stamped after the vote but before the poll.
+        found = alerts_since(self.db, '2026-10-09T11:50:00Z', now)
+        self.assertEqual([(a['at'], a['division']['id']) for a in found], [('2026-10-09T11:35:00Z', '45-1/178')])
+        self.assertEqual(alerts_since(self.db, '2026-10-09T12:00:00Z', now), [])
+
+        class Sender:
+            def send(self, token, data):
+                return True, None, False
+
+        self.assertEqual(push.deliver(self.db, now + timedelta(seconds=30), Sender())['sent'], 1)
+
     def speaker(self):
         data = load('speaker-45552')
         seed(self.db, data, source='live')

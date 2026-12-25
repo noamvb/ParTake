@@ -157,7 +157,8 @@ def detect_votes(db, now, follows, source='live'):
                         continue
                     alert = dict(at=lines[i]['begin'], kind='bill_vote', follow=follow['id'],
                                  title=f'Vote called on Bill {number}', body='Members are being called in for the vote.',
-                                 video=_video(event, lines[i]['begin'], source), division=None)
+                                 video=_video(event, lines[i]['begin'], source), division=None,
+                                 made_at=store.iso(now))
                     alert_id = store.add_alert(db, alert, f"bill_vote:{follow['id']}:{event['id']}:{lines[i]['seq']}")
                     if alert_id:
                         created.append(alert_id)
@@ -176,7 +177,8 @@ def detect_divisions(db, now, follows):
             division = {key: row[key] for key in ('id', 'number', 'bill', 'description', 'result', 'yeas', 'nays', 'paired')}
             alert = dict(at=row['at'], kind='bill_vote', follow=follow['id'],
                          title=f"Vote on Bill {number}: {row['result']}",
-                         body=f"Yeas {row['yeas']}, nays {row['nays']}.", video=None, division=division)
+                         body=f"Yeas {row['yeas']}, nays {row['nays']}.", video=None, division=division,
+                         made_at=store.iso(now))
             alert_id = store.add_alert(db, alert, f"division:{follow['id']}:{row['id']}")
             if alert_id:
                 created.append(alert_id)
@@ -216,7 +218,8 @@ def detect_speaking(db, now, follows, index, source='live'):
                 alert = dict(at=line['begin'], kind='mp_speaking', follow=follow['id'],
                              title=f"{follow['mp']['name']} is speaking",
                              body=f'{_title(event)} - named by the Speaker ({called[2]})',
-                             video=_video(event, line['begin'], source), division=None)
+                             video=_video(event, line['begin'], source), division=None,
+                             made_at=store.iso(now))
                 alert_id = store.add_alert(db, alert, f"mp_speaking:{follow['id']}:{event['id']}:{line['seq']}")
                 if alert_id:
                     created.append(alert_id)

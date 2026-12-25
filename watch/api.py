@@ -249,14 +249,17 @@ def polls_summary(db, history=True):
 
 
 def alerts_since(db, since, now):
-    """Alerts with at > since, oldest first, at most 200; default the last 7 days."""
+    """Alerts made after since, oldest first by at, at most 200; default the last 7 days.
+
+    A recorded result is made after the time it is stamped with, so filtering on at would skip it."""
     if since is None:
         cutoff = now - timedelta(days=7)
     else:
         cutoff = datetime.fromisoformat(since)
         if cutoff.tzinfo is None:
             raise ValueError("since needs a timezone")
-    rows = [row for row in db.execute("SELECT * FROM alerts") if datetime.fromisoformat(row["at"]) > cutoff]
+    rows = [row for row in db.execute("SELECT * FROM alerts")
+            if datetime.fromisoformat(row["made_at"] or row["at"]) > cutoff]
     rows.sort(key=lambda row: (datetime.fromisoformat(row["at"]), row["id"]))
     return [alert_dict(row) for row in rows[:200]]
 
