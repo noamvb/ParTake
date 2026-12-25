@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import http.client
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -199,6 +200,60 @@ class PmDataTests(unittest.TestCase):
                       '2026-10-14T21:00:00Z', '<h2>Calgary, Alberta</h2><p>9:00 a.m. Old.</p>',
                       'rss', None, None, NOW)
             self.assertEqual(db.execute("SELECT text FROM pm_events WHERE date='2026-10-15'").fetchone()[0], 'Updated.')
+
+    def test_17_unreadable_itinerary_is_an_error_and_keeps_the_day(self):
+        from watch.pm.sources import poll_pm
+
+        def feed(body):
+            def fetch(url):
+                if not url.endswith('news.rss'):
+                    return fixture('nominatim-calgary.json').encode()
+                return ('<rss><channel><item><title>Thursday, October 15, 2026</title>'
+                        '<link>' + BASE + 'media-advisories/2026/10/14/day-15</link>'
+                        '<pubDate>Wed, 14 Oct 2026 21:00:00 GMT</pubDate>'
+                        '<description><![CDATA[' + body + ']]></description></item></channel></rss>').encode()
+            return fetch
+
+        def poll(body):
+            ok = poll_pm(self.data, feed(body), lambda n: None, NOW)
+            with connect(self.data) as db:
+                events = [r[0] for r in db.execute('SELECT text FROM pm_events')]
+                status = json.loads(db.execute("SELECT value FROM meta WHERE key='source:pm'").fetchone()[0])
+            return ok, events, status['error']
+
+        good = '<h2>Calgary, Alberta</h2><p>9:00 a.m. Meeting.</p>'
+        self.assertEqual(poll(good), (True, ['Meeting.'], None))
+        self.assertEqual(poll('<h2>Calgary, Alberta</h2><div>09 h 00 Meeting.</div>'),
+                         (False, ['Meeting.'], 'no itinerary entries read for 2026-10-15'))
+        self.assertEqual(poll('<p>Private meetings.</p>'), (True, [], None))
+
+    def test_18_places_are_looked_up_outside_the_write_transaction(self):
+        from watch.pm.sources import poll_pm
+        locked = []
+        # Two items: the first one's writes must not be pending while the second's place is looked up.
+        rss = ('<rss><channel>' + ''.join(
+            '<item><title>Thursday, October %d, 2026</title><link>%smedia-advisories/2026/10/14/day-%d</link>'
+            '<pubDate>Wed, 14 Oct 2026 21:00:00 GMT</pubDate><description><![CDATA[<h2>%s</h2>'
+            '<p>noon Meeting.</p>]]></description></item>' % (day, BASE, day, place)
+            for day, place in ((15, 'Calgary, Alberta'), (16, 'Red Deer, Alberta'))) + '</channel></rss>').encode()
+
+        def fetch(url):
+            if url.endswith('news.rss'):
+                return rss
+            other = sqlite3.connect(self.data / 'watch.db', timeout=0)
+            try:
+                other.execute('BEGIN IMMEDIATE')
+                other.rollback()
+                locked.append(False)
+            except sqlite3.OperationalError:
+                locked.append(True)
+            finally:
+                other.close()
+            return fixture('nominatim-calgary.json').encode()
+
+        self.assertTrue(poll_pm(self.data, fetch, lambda n: None, NOW))
+        self.assertTrue(locked)
+        self.assertFalse(any(locked))
 
     def test_13_backfill_feed(self):
         from watch.pm.sources import backfill
