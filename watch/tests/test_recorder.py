@@ -135,6 +135,15 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(self.run_record(), 0)
         self.assertEqual(self.rows(), before)
 
+    def test_ended_playlist_without_times_is_not_reset(self):
+        with connect(self.data) as db, db:
+            db.execute("UPDATE events SET recording_start=NULL")
+        self.assertEqual(self.run_record(), 0)
+        before = self.rows()
+        self.remember(5000)
+        self.assertEqual(self.run_record(), 0)
+        self.assertEqual(self.rows(), before)
+
     def test_ended_playlist_numbered_higher_is_not_recorded_again(self):
         self.assertEqual(self.run_record(), 0)
         before = self.rows()
