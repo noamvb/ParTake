@@ -150,8 +150,13 @@ def _parse(value):
     return datetime.fromisoformat(value)
 
 
+def _ready(row):
+    """When the alert could first be sent: a recorded result is made well after the vote it is stamped with."""
+    return _parse((row["division"] is not None and row["made_at"]) or row["at"])
+
+
 def _enqueue(db):
-    alerts = [(row["id"], _parse(row["at"])) for row in db.execute("SELECT id, at FROM alerts")]
+    alerts = [(row["id"], _ready(row)) for row in db.execute("SELECT id, at, made_at, division FROM alerts")]
     for device in db.execute("SELECT device, registered_at FROM push_devices").fetchall():
         registered = _parse(device["registered_at"])
         for alert_id, at in alerts:
@@ -167,13 +172,13 @@ def deliver(db, now, sender):
     gone = set()
     rows = db.execute(
         "SELECT o.alert, o.device, o.attempts, a.at, a.kind, a.title, a.body, a.video, a.division, "
-        "a.follow, a.id, d.token FROM push_outbox o "
+        "a.follow, a.id, a.made_at, d.token FROM push_outbox o "
         "JOIN alerts a ON a.id=o.alert JOIN push_devices d ON d.device=o.device "
         "WHERE o.state='pending' ORDER BY a.at, a.id").fetchall()
     for row in rows:
         if row["device"] in gone:
             continue
-        if now - _parse(row["at"]) > EXPIRE_AFTER:
+        if now - _ready(row) > EXPIRE_AFTER:
             db.execute("UPDATE push_outbox SET state='expired' WHERE alert=? AND device=?",
                        (row["alert"], row["device"]))
             counts["expired"] += 1

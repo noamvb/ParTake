@@ -61,6 +61,22 @@ class PollTests(unittest.TestCase):
         with connect(self.data) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM paragraphs').fetchone()[0], 677)
 
+    def test_18_hansard_that_stops_arriving_is_an_error(self):
+        from watch.poll import poll_hansard
+        self.seed()  # the newest stored Hansard is dated 2026-10-08
+
+        def sat(number, day):
+            with connect(self.data) as db, db:
+                db.execute("INSERT INTO events(id,title,kind,number,document,scheduled_start,status,has_archive,updated_at) "
+                           "VALUES (?,'House','house',?,'doc',?,-1,1,'now')", (str(number), number, day + 'T14:00:00Z'))
+
+        sat(149, '2026-10-09')
+        sat(150, '2026-10-10')
+        self.assertTrue(poll_hansard(self.data, self.fetcher({}), self.sleeps.append, NOW))
+        sat(151, '2026-10-11')
+        self.assertFalse(poll_hansard(self.data, self.fetcher({}), self.sleeps.append, NOW))
+        self.assertIn('no Hansard after 2026-10-08', self.health('hansard')['error'])
+
     def test_13_hansard_atomicity(self):
         from watch.poll import poll_hansard
         self.seed()

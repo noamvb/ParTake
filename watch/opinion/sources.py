@@ -237,6 +237,9 @@ def _poll_338(data_dir, fetch, now):
     page = fetch(URL_338)
     store_raw(data_dir, "opinion", page, now)
     parsed = parse_338(page)
+    if not parsed["polls"]:
+        # A changed row format skips every row; keep the old fetched_at and say so.
+        raise ValueError("no polls parsed (%d rows skipped)" % parsed["skipped"])
     fetched_at = iso(now)
     with connect(data_dir) as db, db:
         db.execute("BEGIN IMMEDIATE")

@@ -11,13 +11,15 @@ from urllib.error import HTTPError
 from urllib.parse import urljoin
 
 from watch.ingest import fetch, ingest_source, store_raw
-from watch.records import SESSION, SpeakerIndex, parse_ballots, parse_divisions, parse_transcript
+from watch.records import OTTAWA, SESSION, SpeakerIndex, parse_ballots, parse_divisions, parse_transcript
 from watch.store import DEFAULT_DATA, connect, iso, set_meta
 
 
 COMMONS = "https://www.ourcommons.ca"
 OPENPARLIAMENT = "https://api.openparliament.ca"
 VOTES = COMMONS + "/Members/en/votes/"
+# A 404 is normal until a sitting is published; this many sittings behind is not.
+MISSING_SITTINGS = 3
 
 
 def _status(data_dir, source, now, error=None):
@@ -42,6 +44,18 @@ def _save_transcript(data_dir, en, fr, source, number, committee, now):
                        "VALUES (:id,:document,:intervention,:position,:at,:title,:lang,:text_en,:text_fr,:speaker,:person_id,:source,:confidence)", paragraphs)
 
 
+def _overdue(data_dir):
+    """A message when the House has kept sitting with no newer Hansard, else None."""
+    with connect(data_dir) as db:
+        latest = db.execute("SELECT max(date) FROM documents WHERE source='hansard'").fetchone()[0] or ""
+        days = {datetime.fromisoformat(row[0]).astimezone(OTTAWA).date().isoformat() for row in db.execute(
+            "SELECT scheduled_start FROM events WHERE kind='house' AND status=-1")}
+    missed = sum(day > latest for day in days)
+    if missed < MISSING_SITTINGS:
+        return None
+    return f"no Hansard after {latest or 'any date'} although the House sat on {missed} later days"
+
+
 def poll_hansard(data_dir, fetch, sleep, now, max_docs=None):
     try:
         with connect(data_dir) as db:
@@ -62,7 +76,9 @@ def poll_hansard(data_dir, fetch, sleep, now, max_docs=None):
             number += 1
             if max_docs is None or count < max_docs:
                 sleep(1.0)
-        return _status(data_dir, "hansard", now)
+        # A run cut short by max_docs has not reached the newest sitting yet.
+        stopped_short = max_docs is not None and count >= max_docs
+        return _status(data_dir, "hansard", now, None if stopped_short else _overdue(data_dir))
     except Exception as exc:
         return _status(data_dir, "hansard", now, str(exc) or type(exc).__name__)
 

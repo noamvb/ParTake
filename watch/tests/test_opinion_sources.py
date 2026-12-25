@@ -183,6 +183,23 @@ class OpinionSourceTests(unittest.TestCase):
             self.assertFalse(status["ok"])
             self.assertIn("wikipedia", status["error"])
 
+    def test_13_338_format_change_is_an_error(self):
+        from watch.opinion.sources import poll_opinion
+        changed = page([row(labels=("49%", "28%", "11%", "3%", "6%"))])
+
+        def fetch(url):
+            if url == URL_338:
+                return changed
+            raise HTTPError(url, 404, "not found", None, None)
+
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp)
+            with patch("watch.opinion.sources.load_results"):
+                self.assertFalse(poll_opinion(data, fetch, NOW))
+            self.assertIn("338Canada: no polls parsed", self.status(data)["error"])
+            with connect(data) as db:
+                self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='opinion:fetched_at'").fetchone())
+
     def test_12_cli_accepts_opinion_source(self):
         from watch.poll import main
         with tempfile.TemporaryDirectory() as temp, \

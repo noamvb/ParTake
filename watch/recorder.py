@@ -138,12 +138,15 @@ def record(data_dir, event_id, fetch, sleep, now, idle_s=600, max_loops=None):
             return _stamp(datetime.fromisoformat(selected['wall']) +
                           timedelta(seconds=(pts - selected['pts']) / 90000))
 
+        # Once a playlist has ended: the time up to which live captions are stored.
+        held = None
+
         def write(committed, sequence, vod_base):
             nonlocal seq, written
             with db:
                 for text, begin, end in committed:
                     text = text.strip()
-                    if not text:
+                    if not text or (held is not None and datetime.fromisoformat(wall(end, vod_base)) <= held):
                         continue
                     db.execute("INSERT INTO captions(event,lang,source,seq,begin,end,text) "
                                "VALUES (?,'en','live',?,?,?,?)",
@@ -180,8 +183,23 @@ def record(data_dir, event_id, fetch, sleep, now, idle_s=600, max_loops=None):
             vod_base = None
             if ended and event['recording_start'] is not None and event['preroll_s'] is not None:
                 vod_base = datetime.fromisoformat(event['recording_start']) - timedelta(seconds=event['preroll_s'])
+            timed = vod_base is not None or any(item[3] is not None for item in segments)
+            if ended and timed:
+                held = max((datetime.fromisoformat(row[0]) for row in db.execute(
+                    "SELECT end FROM captions WHERE event=? AND lang='en' AND source='live'", (event_id,))),
+                    default=None)
+            if not ended and segments and segments[-1][0] < last_sequence - len(segments):
+                # The stream restarted its numbering. A playlist only slightly
+                # behind is a slow mirror, so it takes more than a window.
+                write(lines.flush(last_pts), last_sequence, vod_base)
+                decoder, lines, last_pts = Decoder(), Lines(), None
+                anchor, anchors, last_sequence = None, [], -1
             for index, (sequence, url, duration, program_time) in enumerate(segments):
-                if sequence <= last_sequence:
+                if held is not None and program_time is not None:
+                    # An ended playlist may be numbered afresh, so go by time.
+                    if program_time < held:
+                        continue
+                elif sequence <= last_sequence:
                     continue
                 segment = get(url)
                 if segment is None:

@@ -28,6 +28,8 @@ RSS = BASE + '/en/news.rss'
 OTTAWA = ZoneInfo('America/Toronto')
 TYPES = {'media-advisories': 'itinerary', 'readouts': 'readout', 'news-releases': 'release',
          'statements': 'statement', 'speeches': 'speech', 'backgrounders': 'backgrounder'}
+# The one way an itinerary with no timed entry is expected to read.
+NOTHING_PUBLIC = re.compile(r'\bprivate meetings?\b', re.I)
 ALLOWED = {'p', 'h2', 'h3', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br'}
 
 
@@ -106,7 +108,18 @@ def starts_at(day, local_time, zone):
     return iso(datetime.fromisoformat(day + 'T' + local_time).replace(tzinfo=ZoneInfo(zone)))
 
 
+def geocode(data_dir, url, body, fetch, sleep):
+    """Cache an itinerary's places first, so no lookup waits on the network inside a write transaction."""
+    if TYPES.get(item_id(url).split('/')[0]) != 'itinerary':
+        return
+    with connect(data_dir) as db:
+        for event in parse_itinerary(body)['events']:
+            with db:
+                lookup(db, event['place'], fetch, sleep)
+
+
 def save_item(db, url, title, published_at, body, source, fetch, sleep, now):
+    """Store one article and its itinerary entries; return a message when an itinerary could not be read."""
     key = item_id(url)
     kind = TYPES.get(key.split('/')[0], 'other')
     previous = db.execute('SELECT published_at FROM pm_items WHERE id=?', (key,)).fetchone()
@@ -126,6 +139,9 @@ def save_item(db, url, title, published_at, body, source, fetch, sleep, now):
     if winner and (winner['published_at'], winner['item_id']) > (published_at, key):
         return
     parsed = parse_itinerary(body)
+    if not parsed['events'] and not any(NOTHING_PUBLIC.search(note) for note in parsed['notes']):
+        # Probably a new page layout: keep what the day already had.
+        return 'no itinerary entries read for ' + day
     db.execute('DELETE FROM pm_events WHERE date=?', (day,))
     for seq, event in enumerate(parsed['events']):
         place = lookup(db, event['place'], fetch, sleep)
@@ -166,12 +182,14 @@ def poll_pm(data_dir, fetch, sleep, now) -> bool:
         items = ET.fromstring(payload).findall('./channel/item')
         if not items:
             raise ValueError('empty PMO RSS')
+        for item in items:
+            geocode(data_dir, item.findtext('link'), item.findtext('description') or '', fetch, sleep)
         with connect(data_dir) as db, db:
-            for item in items:
-                save_item(db, item.findtext('link'), item.findtext('title'),
-                          iso(parsedate_to_datetime(item.findtext('pubDate'))),
-                          item.findtext('description') or '', 'rss', fetch, sleep, now)
-        return _status(data_dir, now)
+            problems = [save_item(db, item.findtext('link'), item.findtext('title'),
+                                  iso(parsedate_to_datetime(item.findtext('pubDate'))),
+                                  item.findtext('description') or '', 'rss', fetch, sleep, now)
+                        for item in items]
+        return _status(data_dir, now, '; '.join(filter(None, problems)) or None)
     except Exception as exc:
         return _status(data_dir, now, str(exc) or type(exc).__name__)
 
@@ -194,8 +212,10 @@ def _page(data_dir, url, payload, fetch, sleep, now):
         day = match[0].strip('/').replace('/', '-')
         published = starts_at(day, '12:00', 'America/Toronto')
     _raw(data_dir, item_id(url), payload, now)
+    body = article_body(html)
+    geocode(data_dir, url, body, fetch, sleep)
     with connect(data_dir) as db, db:
-        save_item(db, url, values['og:title'], published, article_body(html), 'backfill', fetch, sleep, now)
+        return save_item(db, url, values['og:title'], published, body, 'backfill', fetch, sleep, now)
 
 
 def backfill(data_dir, fetch, sleep, now, since='2025-03-14'):
@@ -222,6 +242,7 @@ def backfill(data_dir, fetch, sleep, now, since='2025-03-14'):
         with connect(data_dir) as db:
             return db.execute('SELECT 1 FROM pm_items WHERE id=?', (item_id(url),)).fetchone() is not None
 
+    problems = []
     day = since_date
     while day <= tomorrow:
         slug = '%s-%s-%d-%d' % (day.strftime('%A').lower(), day.strftime('%B').lower(), day.day, day.year)
@@ -242,7 +263,7 @@ def backfill(data_dir, fetch, sleep, now, since='2025-03-14'):
                 if exc.code == 404:
                     continue
                 raise
-            _page(data_dir, url, payload, fetch, sleep, now)
+            problems.append(_page(data_dir, url, payload, fetch, sleep, now))
         day += timedelta(days=1)
     for segment in ('readouts', 'news-releases', 'statements', 'speeches', 'backgrounders'):
         for year in range(2025, now.year + 1):
@@ -263,8 +284,8 @@ def backfill(data_dir, fetch, sleep, now, since='2025-03-14'):
                         if 400 <= exc.code < 500:
                             continue
                         raise
-                    _page(data_dir, url, payload, fetch, sleep, now)
-    _status(data_dir, now)
+                    problems.append(_page(data_dir, url, payload, fetch, sleep, now))
+    _status(data_dir, now, '; '.join(filter(None, problems)) or None)
 
 
 def main(argv=None):

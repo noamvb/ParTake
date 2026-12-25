@@ -6,7 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from server.partake_server import allowed_proxy_path, make_server
+from server.partake_server import _Cache, allowed_proxy_path, make_server
 
 
 LISTING = "/Harmony/en/api/Data/GetListViewData?categoryId=-1&fromDate=20260923&endDate=20260923&searchTime=&searchForward=true&order=asc"
@@ -245,6 +245,42 @@ class PartakeServerTests(unittest.TestCase):
         for path in ("/healthz", "/", "/missing.js", "/parlvu" + EVENT):
             _status, headers, _body = self.request(path)
             self.assertEqual(headers["X-Content-Type-Options"], "nosniff", path)
+
+
+class CacheTests(unittest.TestCase):
+    def test_slow_fetch_holds_up_only_its_own_key(self):
+        cache = _Cache(lambda: 0.0)
+        cache.get_or_fetch("hit", lambda: (200, {}, b"hit"))
+        release, started = threading.Event(), threading.Event()
+        calls, results = [], []
+
+        def slow():
+            calls.append(1)
+            started.set()
+            release.wait(5)
+            return 200, {}, b"slow"
+
+        def run(key, fetch):
+            results.append((key, cache.get_or_fetch(key, fetch)[2]))
+
+        threads = [threading.Thread(target=run, args=("slow", slow), daemon=True) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        self.assertTrue(started.wait(5))
+        others = [threading.Thread(target=run, args=("hit", slow), daemon=True),
+                  threading.Thread(target=run, args=("new", lambda: (200, {}, b"new")), daemon=True)]
+        for thread in others:
+            thread.start()
+        for thread in others:
+            thread.join(2)
+        try:
+            self.assertEqual(sorted(results), [("hit", b"hit"), ("new", b"new")])
+        finally:
+            release.set()
+            for thread in threads + others:
+                thread.join(5)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(cache.fetching, {})
 
 
 class FakeWatchHandler(BaseHTTPRequestHandler):

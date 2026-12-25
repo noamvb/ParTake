@@ -1,5 +1,5 @@
 from contextlib import redirect_stderr
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import gzip
 import io
 import json
@@ -187,6 +187,27 @@ class ParlvuTests(unittest.TestCase):
         self.assertNotIn(PAGE + '45735', self.calls)
         with connect(self.data) as db:
             self.assertEqual(db.execute("SELECT captions FROM events WHERE id='45735'").fetchone()[0], 'none')
+
+    def test_18_late_captions_are_fetched_after_the_quick_tries(self):
+        from watch.parlvu import poll_parlvu
+        mapping = self.setup_poll(page=null_page(), upcoming=b'{"ContentEntityDatas":[]}')
+        for _ in range(3):
+            self.assertTrue(self.poll(mapping))
+
+        def tries(later):
+            self.calls.clear()
+            fetch = self.fetcher(mapping)
+            # A later day asks for listings the mapping does not name; they are empty.
+            self.assertTrue(poll_parlvu(self.data, lambda url: b'{"Weeks":[]}' if 'GetListViewData' in url
+                            and url not in mapping else fetch(url), lambda _s: None, NOW + later))
+            return self.calls.count(PAGE + '45735')
+
+        self.assertEqual(tries(timedelta(hours=5)), 0)
+        self.assertEqual(tries(timedelta(days=30)), 0)
+        mapping[PAGE + '45735'] = fixture('parlvu-event-45735.html.gz')
+        self.assertEqual(tries(timedelta(days=2)), 1)
+        with connect(self.data) as db:
+            self.assertEqual(db.execute("SELECT captions FROM events WHERE id='45735'").fetchone()[0], 'archive')
 
     def test_12_page_failure_continues(self):
         from watch.parlvu import event_row, parse_listing

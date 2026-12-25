@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS riding_projections (
 CREATE TABLE IF NOT EXISTS alerts (
  id TEXT PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, follow TEXT NOT NULL,
  dedupe TEXT UNIQUE NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
- video TEXT, division TEXT);
+ video TEXT, division TEXT, made_at TEXT);
 CREATE INDEX IF NOT EXISTS alerts_at ON alerts (at);
 CREATE TABLE IF NOT EXISTS push_devices (
  device TEXT PRIMARY KEY, channel TEXT NOT NULL, token TEXT NOT NULL,
@@ -119,7 +119,8 @@ CREATE TABLE IF NOT EXISTS opinion_notes (
 # Columns added after a table first shipped; connect() adds any that are missing.
 COLUMNS = (("paragraphs", "superseded_by", "TEXT"),
            ("opinion_polls", "first_seen", "TEXT"),
-           ("riding_projections", "probs", "TEXT"))
+           ("riding_projections", "probs", "TEXT"),
+           ("alerts", "made_at", "TEXT"))
 
 
 def iso(now):
@@ -159,14 +160,16 @@ def add_alert(db, alert, dedupe):
     """Store one alert unless its dedupe key exists; return the stored id or None.
 
     `alert` has the api.md shape without `id`: at, kind, follow, title, body,
-    video (dict or None), division (dict or None)."""
+    video (dict or None), division (dict or None). The optional made_at is when
+    the alert was made, when that differs from at, the time it is about."""
     alert_id = "a_" + secrets.token_hex(4)
     cursor = db.execute(
-        "INSERT OR IGNORE INTO alerts(id,at,kind,follow,dedupe,title,body,video,division) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
+        "INSERT OR IGNORE INTO alerts(id,at,kind,follow,dedupe,title,body,video,division,made_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
         (alert_id, alert["at"], alert["kind"], alert["follow"], dedupe, alert["title"], alert["body"],
          None if alert.get("video") is None else json.dumps(alert["video"]),
-         None if alert.get("division") is None else json.dumps(alert["division"])))
+         None if alert.get("division") is None else json.dumps(alert["division"]),
+         alert.get("made_at") or alert["at"]))
     return alert_id if cursor.rowcount else None
 
 

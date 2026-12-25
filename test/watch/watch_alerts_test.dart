@@ -152,4 +152,57 @@ void main() {
       expect(shown.single.$2.android!.channelId, 'partake_quiet');
     },
   );
+
+  test('11 a recorded result found late still shows', () async {
+    final now = DateTime.utc(2026, 10, 19, 18);
+    final voted = now.subtract(const Duration(hours: 2));
+    SharedPreferences.setMockInitialValues({
+      'watch.address': address,
+      'watch.alertsSince': '2026-10-19T17:00:00Z',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final server = FakeWatchServer();
+    server.alertsAnswer = (_) async => http.Response(
+      jsonEncode([
+        {
+          ...alertJson('a_result', voted),
+          'kind': 'bill_vote',
+          'division': {'id': '45-1/178'},
+        },
+        alertJson('a_speaking', voted),
+      ]),
+      200,
+    );
+    final shown = <String>[];
+    final count = await syncDeckAlerts(
+      prefs: prefs,
+      clientFor: (uri) => server.client(uri, ''),
+      show: (alert, details) async => shown.add(alert.id),
+      now: () => now,
+    );
+    expect(count, 1);
+    expect(shown, ['a_result']);
+    expect(server.alertsRequests.single.queryParameters, {
+      'since': '2026-10-19T16:55:00Z',
+    });
+    expect(prefs.getString('watch.alertsSince'), '2026-10-19T17:00:00Z');
+  });
+
+  test('12 the sync after an install asks for nothing older than it', () async {
+    final now = DateTime.utc(2026, 10, 19, 15, 10);
+    SharedPreferences.setMockInitialValues({'watch.address': address});
+    final prefs = await SharedPreferences.getInstance();
+    final server = FakeWatchServer();
+    Future<int> run() => syncDeckAlerts(
+      prefs: prefs,
+      clientFor: (uri) => server.client(uri, ''),
+      show: (alert, details) async {},
+      now: () => now,
+    );
+    await run();
+    await run();
+    expect(server.alertsRequests.single.queryParameters, {
+      'since': '2026-10-19T15:10:00Z',
+    });
+  });
 }

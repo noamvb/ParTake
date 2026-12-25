@@ -65,33 +65,54 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class _Cache:
-    """Small process-local LRU cache; the lock also coalesces simultaneous misses."""
+    """Small process-local LRU cache; a lock per key coalesces simultaneous misses."""
 
     def __init__(self, clock):
         self.clock = clock
-        self.lock = threading.RLock()
+        self.lock = threading.Lock()
         self.entries = OrderedDict()
+        self.fetching = {}  # key -> [lock, number of requests using it]
 
     def get_or_fetch(self, key, fetch):
-        # Keep the lock through the fetch so concurrent requests for one key wait
-        # for the first fetch and then observe its newly cached result.
         with self.lock:
-            now = self.clock()
-            cached = self.entries.get(key)
-            if cached is not None:
-                expires, value = cached
-                if expires > now:
-                    self.entries.move_to_end(key)
+            value = self._cached(key)
+            if value is not None:
+                return value
+            pending = self.fetching.setdefault(key, [threading.Lock(), 0])
+            pending[1] += 1
+        try:
+            # Held through the fetch so concurrent requests for one key wait for
+            # the first fetch; other keys and cache hits are not held up.
+            with pending[0]:
+                with self.lock:
+                    value = self._cached(key)
+                if value is not None:
                     return value
-                del self.entries[key]
-            value = fetch()
-            status, headers, body = value
-            if status == 200 and len(body) <= MAX_CACHE_BODY:
-                self.entries[key] = (self.clock() + CACHE_SECONDS, value)
-                self.entries.move_to_end(key)
-                while len(self.entries) > MAX_CACHE_ENTRIES:
-                    self.entries.popitem(last=False)
+                value = fetch()
+                status, headers, body = value
+                if status == 200 and len(body) <= MAX_CACHE_BODY:
+                    with self.lock:
+                        self.entries[key] = (self.clock() + CACHE_SECONDS, value)
+                        self.entries.move_to_end(key)
+                        while len(self.entries) > MAX_CACHE_ENTRIES:
+                            self.entries.popitem(last=False)
+                return value
+        finally:
+            with self.lock:
+                pending[1] -= 1
+                if not pending[1]:
+                    del self.fetching[key]
+
+    def _cached(self, key):
+        cached = self.entries.get(key)
+        if cached is None:
+            return None
+        expires, value = cached
+        if expires > self.clock():
+            self.entries.move_to_end(key)
             return value
+        del self.entries[key]
+        return None
 
 
 def _json_body(value):
