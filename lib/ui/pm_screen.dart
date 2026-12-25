@@ -138,7 +138,9 @@ class _TodayState extends State<_Today> {
   }
 
   Future<void> _reload() async {
-    setState(() => _future = widget.pm.today());
+    setState(() {
+      _future = widget.pm.today();
+    });
     try {
       await _future;
     } catch (_) {
@@ -439,7 +441,9 @@ class _ItemPageState extends State<_ItemPage> {
   }
 
   Future<void> _reload() async {
-    setState(() => _future = widget.pm.item(widget.id));
+    setState(() {
+      _future = widget.pm.item(widget.id);
+    });
     try {
       await _future;
     } catch (_) {
